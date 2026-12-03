@@ -1,0 +1,12 @@
+google-adk==2.15.1
+mcp==2.3.0
+python-dotenv==1.2.4
+litellm==1.112.1
+# RAG (rag/): igual que el lab de ChromaDB
+chromadb==1.5.9
+sentence-transformers==6.3.0
+pypdf==7.2.0
+# chromadb instala opentelemetry 1.45.3, pero google-adk 2.15.1 pide <=1.45.2
+opentelemetry-api==1.45.2
+opentelemetry-sdk==1.45.2
+opentelemetry-exporter-otlp-proto-grpc==1.45.2

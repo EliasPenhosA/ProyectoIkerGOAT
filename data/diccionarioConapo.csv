@@ -1,0 +1,18 @@
+column,description,data_type,unit
+CVE_ENT,Clave de la entidad federativa,string,identificador
+NOM_ENT,Nombre de la entidad federativa,string,texto
+CVE_MUN,Clave geográfica del municipio,string,identificador
+NOM_MUN,Nombre del municipio,string,texto
+POB_TOT,Población total del municipio,integer,personas
+ANALF,Población de 15 años o más analfabeta,float,porcentaje
+SBASC,Población de 15 años o más sin educación básica completa,float,porcentaje
+OVSDE,Ocupantes de viviendas sin drenaje ni excusado,float,porcentaje
+OVSEE,Ocupantes de viviendas sin energía eléctrica,float,porcentaje
+OVSAE,Ocupantes de viviendas sin agua entubada,float,porcentaje
+OVPT,Ocupantes de viviendas con piso de tierra,float,porcentaje
+VHAC,Viviendas particulares habitadas con hacinamiento,float,porcentaje
+PL.5000,Población residente en localidades de menos de 5000 habitantes,float,porcentaje
+PO2SM,Población ocupada con ingresos de hasta dos salarios mínimos,float,porcentaje
+IM_2020,Índice de marginación municipal 2020,float,índice
+GM_2020,Grado de marginación municipal: Muy bajo / Bajo / Medio / Alto / Muy alto,string,categoría
+IMN_2020,Índice de marginación normalizado: valores cercanos a cero representan mayor marginación,float,índice de 0 a 1

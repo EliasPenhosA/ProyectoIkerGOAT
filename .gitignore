@@ -1,0 +1,55 @@
+# Variables de entorno y credenciales
+.env
+.env.*
+!.env.example
+
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# Google ADK
+.adk/
+
+# Bases de datos locales
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# RAG y embeddings
+chroma_db/
+chroma_storage/
+embeddings_cache/
+
+# Fuentes de datos pesadas
+data/sep_escuelas.csv
+data/*.xlsx
+data/*.xls
+data/*.zip
+
+# Archivos temporales
+*.log
+*.tmp
+*.bak
+
+# VS Code
+.vscode/
+
+# macOS
+.DS_Store
+.AppleDouble
+
+# Windows
+Thumbs.db
+desktop.ini/data/cnct2026.csv
+/data/cnct2026.csv

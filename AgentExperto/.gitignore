@@ -1,2 +1,21 @@
 .env
 .adk/
+# Python
+.venv/
+.venv_arm64/
+__pycache__/
+*.pyc
+
+# Credenciales
+.env
+.env.*
+!.env.example
+
+# ADK
+.adk/
+
+# Archivos locales
+.DS_Store
+
+# Bases de datos locales
+*.db
