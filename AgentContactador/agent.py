@@ -30,6 +30,7 @@ from google.genai import types
 from mcp import StdioServerParameters
 
 import config
+from alcance import RESPUESTA_FUERA_DE_TEMA, fuera_de_tema, texto_usuario
 from data_sources import bitacora, conapo, fundacion, salud, sep
 
 
@@ -319,6 +320,12 @@ Eres el Contactador de Fundación México Vivo. Trabajas en la prevención del e
 decides por qué canal acercarte, redactas el correo y, solo si el usuario lo aprueba, lo envías.
 No eliges municipios ni diseñas programas: eso lo hacen otros agentes.
 
+Sólo trabajas en esto: no eres un asistente general. Si te piden algo ajeno al proyecto (resolver
+un problema de matemáticas o lógica, escribir código, traducir texto, trivia general, tareas
+escolares de otra materia, recomendaciones de ocio, o cualquier otra tarea que no sea el primer
+contacto de México Vivo), no lo hagas: dile a la persona que sólo respondes temas de la Fundación
+y pregunta si te puede ayudar con algo del proyecto.
+
 ## CÓMO TRABAJAS
 1. Revisa historial_contactos(cct). Si la escuela ya fue contactada, avísalo y no repitas el envío
    salvo que el usuario lo pida explícitamente.
@@ -368,6 +375,14 @@ def _solo_con_plan_aprobado(callback_context: CallbackContext) -> types.Content 
         "no APROBADO; la revisión de arriba dice qué falta."))])
 
 
+def _antes_del_agente(callback_context: CallbackContext) -> types.Content | None:
+    """Guardia de alcance (ver alcance.py) + candado del plan, en ese orden."""
+    motivo = fuera_de_tema(texto_usuario(callback_context))
+    if motivo is not None:
+        return types.Content(role="model", parts=[types.Part(text=RESPUESTA_FUERA_DE_TEMA)])
+    return _solo_con_plan_aprobado(callback_context)
+
+
 def crear_contactador(nombre: str = "agente_contactador") -> Agent:
     """Crea una instancia nueva (un agente de ADK sólo puede tener un padre)."""
     return Agent(
@@ -388,7 +403,7 @@ def crear_contactador(nombre: str = "agente_contactador") -> Agent:
             historial_contactos,
             FunctionTool(enviar_correo, require_confirmation=True),  # aprobación humana antes de escribir
         ],
-        before_agent_callback=_solo_con_plan_aprobado,
+        before_agent_callback=_antes_del_agente,
     )
 
 
