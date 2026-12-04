@@ -3,6 +3,7 @@
 servicios_amigables.csv salió del PDF del directorio con pdfplumber, así que viene "sucio":
 el encabezado se repite en cada página y los textos largos traen saltos de línea.
 El archivo NO trae columna de estado; lo sacamos de los dos primeros dígitos del código postal.
+El correo (r[7]) es de personas reales y se omite a propósito: nunca debe llegar al agente.
 """
 import csv
 from functools import lru_cache
@@ -50,7 +51,6 @@ def _servicios() -> list[dict]:
                 "direccion": f"{_limpia(r[2])}, {_limpia(r[3])}, CP {_limpia(r[4])}",
                 "telefono": _limpia(r[5]),
                 "responsable": _limpia(r[6]),
-                "correo": r[7].replace("\n", "").replace(" ", ""),
                 "horario": f"{_limpia(r[9])}, {_limpia(r[8])}",
             })
     return servicios

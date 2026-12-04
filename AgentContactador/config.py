@@ -4,11 +4,13 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-BASE_DIR = Path(__file__).resolve().parent
-PROJECT_DIR = BASE_DIR.parent
-DATA_DIR = Path(os.getenv("PROYECTO_DATA_DIR", PROJECT_DIR / "data"))  # datos compartidos del proyecto
+from data_sources.base import DATA_DIR  # carpeta data/ compartida por todos los agentes
 
+BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR / ".env")
+
+# Bitácora de correos enviados (la única escritura del Contactador; ver enviar_correo en agent.py) Esto lo hicimos para que no se manden mails, pero se refleje lo que se haría en la bitácora. Se puede cambiar a un archivo real para mandar correos.
+BITACORA_PATH = DATA_DIR / "bitacora_contactos.jsonl"
 
 AGENT_MODEL = os.getenv("AGENT_MODEL", "anthropic/claude-sonnet-5-5")
 
@@ -20,7 +22,7 @@ def check_api_key() -> bool:
 
 
 def build_model():
-    """Gemini nativo si AGENT_MODEL empieza con 'gemini'; si no, LiteLLM (p. ej. anthropic/...)."""
+    """Gemini nativo si AGENT_MODEL empieza con 'gemini'; si no se conecta al claude de antropic"""
     from google.adk.models.google_llm import Gemini
     from google.genai import types
 
@@ -35,6 +37,3 @@ def build_model():
     from google.adk.models.lite_llm import LiteLlm
 
     return LiteLlm(model=AGENT_MODEL)
-
-# Bitácora de correos enviados (la única escritura del Contactador; ver enviar_correo en agent.py)
-BITACORA_PATH = Path(os.getenv("CONTACTADOR_BITACORA", DATA_DIR / "bitacora_contactos.jsonl"))

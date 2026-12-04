@@ -34,6 +34,6 @@
 
 ¿Qué tiene? Info. de México Vivo y ENAPEA sobre cómo focalizar municipios actualmente y un reporte anual de la ENAPEA. Para México Vivo tiene la guía para jóvenes, escuelas y municipios en torno al programa Paress
 
-12. mexico_vivo_programas (Sintético) Resumen hecho por ChatGPT 6 Luna sobre cada programa de Fundación México Vivo, una descripción y su ubicación en la página web
+12. mexico_vivo_programas.csv (Sintético) Resumen hecho por ChatGPT 6 Luna sobre cada programa de Fundación México Vivo, una descripción y su ubicación en la página web
 
-13, 14. recursosFalsosFundacion.csv, contactosFalsosFundacion (SINTÉTICOS) creados con los scripts en la carpeta Scripts crean situaciones ficticias de inventarios de la fundación y contactos falsos de escuelas (basadas en nombre a las de la SEP) pero con direcciones falsas creadas en el script para evitar que mande mail a escuelas reales.
+13, 14. recursosFalsosFundacion.csv, contactosFalsosFundacion.csv (SINTÉTICOS) creados con los scripts en la carpeta Scripts crean situaciones ficticias de inventarios de la fundación y contactos falsos de escuelas (basadas en nombre a las de la SEP) pero con direcciones falsas creadas en el script para evitar que mande mail a escuelas reales.

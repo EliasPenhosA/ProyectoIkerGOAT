@@ -4,6 +4,9 @@ Recibe escuelas o municipios ya elegidos, decide por qué canal conviene hacer e
 (la escuela, la autoridad educativa o el servicio de salud del municipio), redacta el correo y,
 solo con aprobación humana, lo envía y lo deja registrado en la bitácora.
 
+Solo la escuela tiene correo en nuestros datos (sintético, @example.invalid). La supervisión, la
+jefatura y el servicio amigable se contactan por oficio o teléfono, fuera de este sistema.
+
 Tipos de herramienta:
   - MCP:              buscar_escuelas y ficha_escuela (datos SEP, solo lectura) -> mcp_contactador/server.py
   - Funciones propias: contexto_municipio, canales_de_contacto, consultar_programa, historial_contactos
@@ -121,8 +124,8 @@ def canales_de_contacto(cct: str) -> dict:
       - "supervision": la supervisión de zona escolar (autoridad educativa de la que depende la escuela).
       - "jefatura": la jefatura de sector (autoridad por encima de la supervisión).
       - "servicio_amigable": el servicio de salud para adolescentes del municipio, como aliado local.
-    Solo "escuela" y "servicio_amigable" tienen correo en nuestros datos; con la supervisión y la
-    jefatura el contacto se hace por oficio o teléfono, fuera de este sistema.
+    Solo "escuela" tiene correo (sintético). Con la supervisión, la jefatura y el servicio amigable
+    el contacto lo hace una persona por oficio o teléfono, fuera de este sistema.
 
     Args:
         cct: Clave de la escuela, p. ej. "15DST0098L".
@@ -155,7 +158,7 @@ def canales_de_contacto(cct: str) -> dict:
         canales.append({
             "canal": "servicio_amigable",
             "a_quien": f"{s['responsable']} ({s['unidad']})",
-            "correo": s["correo"] or None,
+            "correo": None,
             "telefono": s["telefono"],
             "horario": s["horario"],
         })
@@ -230,15 +233,15 @@ def historial_contactos(cct: str = "") -> dict:
 
 # ================================================================ Acción que escribe (con aprobación)
 def enviar_correo(cct: str, canal: str, programa: str, asunto: str, cuerpo: str) -> dict:
-    """Envía el correo de primer contacto y lo registra en la bitácora. REQUIERE APROBACIÓN HUMANA.
+    """Envía el correo de primer contacto a una escuela y lo registra en la bitácora. REQUIERE APROBACIÓN HUMANA.
 
-    El destinatario NO se recibe como parámetro: se busca con canales_de_contacto(cct) según el
-    canal elegido. Así el agente no puede mandar correos a direcciones que no estén en los datos.
+    El destinatario NO se recibe como parámetro: es el correo de la escuela en nuestros datos
+    (sintético, @example.invalid). Así el agente no puede mandar correos a direcciones inventadas.
     El envío es simulado: el correo se guarda en data/bitacora_contactos.jsonl y no sale a internet.
 
     Args:
-        cct: Clave de la escuela a la que se refiere el contacto.
-        canal: "escuela" o "servicio_amigable" (los únicos con correo).
+        cct: Clave de la escuela a la que se escribe.
+        canal: Solo "escuela". Los demás canales no tienen correo y los contacta una persona.
         programa: Nombre del programa de México Vivo que se ofrece.
         asunto: Asunto del correo, ya revisado con el usuario.
         cuerpo: Texto completo del correo, ya revisado con el usuario.
@@ -246,20 +249,19 @@ def enviar_correo(cct: str, canal: str, programa: str, asunto: str, cuerpo: str)
     Returns:
         dict con status y el registro guardado.
     """
-    opciones = canales_de_contacto(cct)
-    if opciones["status"] != "ok":
-        return opciones
-    con_correo = [c for c in opciones["canales"] if c["canal"] == canal and c["correo"]]
-    if not con_correo:
+    if canal != "escuela":
         return {"status": "error",
-                "mensaje": f"El canal '{canal}' no tiene correo para la CCT {cct}. No se envió nada."}
-    destino = con_correo[0]
+                "mensaje": f"El canal '{canal}' no tiene correo: lo contacta una persona. No se envió nada."}
+    escuela = sep.escuela(cct)
+    correo = sep.correo_escuela(cct)
+    if not escuela or not correo:
+        return {"status": "error", "mensaje": f"La CCT {cct} no tiene correo registrado. No se envió nada."}
     registro = {
         "fecha": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "cct": opciones["cct"],
+        "cct": escuela["cct"],
         "canal": canal,
-        "destinatario": destino["correo"],
-        "a_quien": destino["a_quien"],
+        "destinatario": correo,
+        "a_quien": f"Dirección de {escuela['nombre']}",
         "programa": programa,
         "asunto": asunto,
         "cuerpo": cuerpo,
@@ -304,8 +306,8 @@ No eliges municipios ni diseñas programas: eso lo hacen otros agentes.
 
 ## REGLAS
 - Usa solo datos que regresen las herramientas. No inventes CCT, nombres, correos ni cifras.
-- Si el canal elegido no tiene correo (supervisión o jefatura), dilo: ese contacto lo hace una
-  persona por oficio o teléfono. No llames a enviar_correo.
+- Solo la escuela tiene correo. Si eliges supervisión, jefatura o servicio amigable, dilo: ese
+  contacto lo hace una persona por oficio o teléfono. No llames a enviar_correo.
 - Si un municipio aparece en varios estados, pregunta cuál antes de seguir.
 - Nunca digas que un correo se envió si enviar_correo no regresó status "ok".
 
