@@ -16,7 +16,8 @@ async def main():
             await sesion.initialize()
             tools = await sesion.list_tools()
             print("Tools:", [t.name for t in tools.tools])
-            r = await sesion.call_tool("buscar_escuelas", {"municipio": "Ecatepec de Morelos", "limite": 2})
+            r = await sesion.call_tool("buscar_en_documentos",
+                                       {"pregunta": "con quién coordinarse para llegar a las escuelas", "k": 2})
             print(r.content[0].text)
 
 

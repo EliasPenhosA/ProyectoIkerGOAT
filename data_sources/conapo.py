@@ -37,6 +37,5 @@ def marginacion_municipio(cve_mun: str) -> dict | None:
                 "poblacion_total": r["POB_TOT"],
                 "grado_marginacion_2015": r["GM_2015"],
                 "indice_marginacion_2015": r["IM_2015"],
-                "pct_poblacion_localidades_menores_5000": r["PL_5000"],
             }
     return None

@@ -8,9 +8,10 @@ Solo la escuela tiene correo en nuestros datos (sintético, @example.invalid). L
 jefatura y el servicio amigable se contactan por oficio o teléfono, fuera de este sistema.
 
 Tipos de herramienta:
-  - MCP:              buscar_escuelas y ficha_escuela (datos SEP, solo lectura) -> mcp_contactador/server.py
-  - Funciones propias: contexto_municipio, canales_de_contacto, consultar_programa, historial_contactos
   - RAG:              buscar_en_documentos (guías ENAPEA y PARESS en PDF) -> rag/
+  - MCP:              el mismo RAG se sirve por MCP (mcp_contactador/server.py): el agente lo llama por ahí
+  - Funciones propias: buscar_escuelas, ficha_escuela, contexto_municipio, canales_de_contacto,
+                       consultar_programa, historial_contactos
   - Aprobación humana: enviar_correo, la única que escribe (FunctionTool con require_confirmation)
 """
 import json
@@ -30,7 +31,7 @@ from data_sources import conapo, fundacion, salud, sep
 from . import config
 
 
-# ================================================================ Escuelas (se exponen por MCP)
+#Escuelas
 def buscar_escuelas(municipio: str, estado: str = "", nivel: str = "secundaria", limite: int = 20) -> dict:
     """Lista las escuelas de un municipio con las que la Fundación puede trabajar.
 
@@ -56,7 +57,7 @@ def buscar_escuelas(municipio: str, estado: str = "", nivel: str = "secundaria",
     return {
         "status": "ok",
         "total": len(escuelas),
-        "estados_encontrados": estados,  # si hay más de uno, el municipio es ambiguo
+        "estados_encontrados": estados,  # Aqauí el usuario puede decidir cuál estado es el correcto si hay varios
         "escuelas": escuelas[:limite],
     }
 
@@ -165,47 +166,68 @@ def canales_de_contacto(cct: str) -> dict:
     return {"status": "ok", "cct": escuela["cct"], "ambito": catalogo.get("ambito"), "canales": canales}
 
 
-def consultar_programa(nombre: str = "") -> dict:
-    """Descripción de los programas de Fundación México Vivo para explicarlos en el correo.
+def consultar_programa(nombre: str) -> dict:
+    """Descripción de un programa de Fundación México Vivo, para explicarlo en el correo.
+
+    Tú no eliges el programa: te lo dan por nombre (lo decide otro agente o el usuario). Si no
+    te dicen cuál, pregúntalo antes de redactar.
 
     Args:
         nombre: Parte del nombre del programa, p. ej. "Generación Viva" o "PARESS".
-            Vacío para ver todos.
 
     Returns:
-        dict con los programas que coinciden: nombre, tipo, descripción, población objetivo,
-        modalidad, si sigue operando (estado_verificacion) y la URL de la fuente.
+        dict con los programas que coinciden, cada uno con su nombre y su descripción.
     """
-    encontrados = fundacion.buscar_programa(nombre) if nombre else fundacion.programas()
+    if not nombre.strip():
+        return {"status": "error", "mensaje": "Falta el nombre del programa. Pregúntaselo al usuario."}
+    encontrados = fundacion.buscar_programa(nombre)
     if not encontrados:
         return {"status": "sin_resultados", "mensaje": f"No hay ningún programa que se llame '{nombre}'."}
-    return {"status": "ok", "programas": encontrados}
+    return {
+        "status": "ok",
+        "programas": [{"nombre": p["nombre"], "descripcion": p["descripcion_breve"]} for p in encontrados],
+    }
 
 
-def buscar_en_documentos(pregunta: str, documento: str = "") -> dict:
-    """Busca en las guías de la ENAPEA y de PARESS (RAG) cómo se recomienda hacer algo.
+# Texto que se antepone a cada pregunta para que la búsqueda traiga pasajes sobre actores, autoridades
+# y coordinación, y no cualquier parte de las guías (el Contactador solo necesita saber a quién acudir)
+ENFOQUE_CONTACTO = "A quién contactar y con qué autoridad o institución coordinarse: "
+MAX_FRAGMENTOS = 8
 
-    Úsala para fundamentar CÓMO acercarte: a quién involucrar, qué pide la estrategia nacional,
-    cómo se trabaja con escuelas y autoridades. Cita cada dato con su número, p. ej. [1] o [2][3].
+
+def buscar_en_documentos(pregunta: str, documento: str = "", k: int = 3) -> dict:
+    """Busca en los manuales (ENAPEA y PARESS) A QUIÉN contactar y con qué autoridad coordinarse.
+
+    Es una búsqueda enfocada en contacto: aunque preguntes otra cosa, los fragmentos que regresa son
+    los que hablan de actores, autoridades e instituciones. Úsala solo para fundamentar la elección
+    del canal. Cita cada dato con su número, p. ej. [1] o [2][3]. Si los fragmentos no responden
+    lo que preguntaste, dilo; no completes con lo que sabes.
 
     Args:
-        pregunta: Lo que quieres saber, en español.
+        pregunta: Lo que quieres saber sobre a quién acudir o con quién coordinarte, en español.
         documento: Opcional, para buscar en un solo documento:
             "guia_replicadores" (Guía PARESS 2025 de México Vivo),
             "guia_enapea" (Guía metodológica para la implementación territorial de la ENAPEA),
             "informe_enapea_2024" (Informe ejecutivo GIPEA 2024).
+        k: Cuántos fragmentos traer; decide tú según lo que necesites. 1 o 2 para un dato puntual
+            (p. ej. a quién escribirle primero), 3 a 5 si necesitas comparar lo que dicen varios
+            documentos. Máximo 8; más fragmentos gastan más tokens.
 
     Returns:
-        dict con los fragmentos más parecidos, numerados, con documento y página.
+        dict con los k fragmentos más parecidos, numerados, con documento y página.
     """
     from rag.rag_core import DOCUMENTOS, buscar  # se importa aquí: carga el modelo de embeddings
 
     if documento and documento not in DOCUMENTOS:
         return {"status": "error", "mensaje": f"Documento desconocido. Opciones: {list(DOCUMENTOS)}"}
-    resultados = buscar(pregunta, k=5, documento=documento or None)
+    k = max(1, min(k, MAX_FRAGMENTOS))
+    resultados = buscar(ENFOQUE_CONTACTO + pregunta, k=k, documento=documento or None)
     return {
         "status": "ok",
-        "fragmentos": [{"num": i, **r} for i, r in enumerate(resultados, start=1)],
+        "fragmentos": [
+            {"num": i, "texto": r["texto"], "documento": r["documento"], "pagina": r["pagina"]}
+            for i, r in enumerate(resultados, start=1)
+        ],
     }
 
 
@@ -242,7 +264,8 @@ def enviar_correo(cct: str, canal: str, programa: str, asunto: str, cuerpo: str)
     Args:
         cct: Clave de la escuela a la que se escribe.
         canal: Solo "escuela". Los demás canales no tienen correo y los contacta una persona.
-        programa: Nombre del programa de México Vivo que se ofrece.
+        programa: Nombre del programa de México Vivo que se ofrece. Debe existir en el catálogo;
+            se guarda con su nombre oficial.
         asunto: Asunto del correo, ya revisado con el usuario.
         cuerpo: Texto completo del correo, ya revisado con el usuario.
 
@@ -252,6 +275,11 @@ def enviar_correo(cct: str, canal: str, programa: str, asunto: str, cuerpo: str)
     if canal != "escuela":
         return {"status": "error",
                 "mensaje": f"El canal '{canal}' no tiene correo: lo contacta una persona. No se envió nada."}
+    coincidencias = fundacion.buscar_programa(programa) if programa.strip() else []
+    if len(coincidencias) != 1:
+        return {"status": "error",
+                "mensaje": f"'{programa}' no identifica un programa único del catálogo "
+                           f"(coincidencias: {[p['nombre'] for p in coincidencias]}). No se envió nada."}
     escuela = sep.escuela(cct)
     correo = sep.correo_escuela(cct)
     if not escuela or not correo:
@@ -262,7 +290,7 @@ def enviar_correo(cct: str, canal: str, programa: str, asunto: str, cuerpo: str)
         "canal": canal,
         "destinatario": correo,
         "a_quien": f"Dirección de {escuela['nombre']}",
-        "programa": programa,
+        "programa": coincidencias[0]["nombre"],
         "asunto": asunto,
         "cuerpo": cuerpo,
     }
@@ -273,15 +301,15 @@ def enviar_correo(cct: str, canal: str, programa: str, asunto: str, cuerpo: str)
 
 
 # ================================================================ Servidor MCP
-# Expone buscar_escuelas y ficha_escuela. Vive en mcp_contactador/server.py.
+# Expone buscar_en_documentos (el RAG). Vive en mcp_contactador/server.py.
 SERVER_MCP = Path(__file__).resolve().parent / "mcp_contactador" / "server.py"
 
-tools_escuelas = McpToolset(
+tools_documentos = McpToolset(
     connection_params=StdioConnectionParams(
         server_params=StdioServerParameters(command=sys.executable, args=[str(SERVER_MCP)]),
-        timeout=30,  # la primera ficha_escuela lee el catálogo de la SEP (~200 MB), tarda unos segundos
+        timeout=60,  # la primera búsqueda carga el modelo de embeddings, tarda unos segundos
     ),
-    tool_filter=["buscar_escuelas", "ficha_escuela"],
+    tool_filter=["buscar_en_documentos"],
 )
 
 
@@ -300,7 +328,14 @@ No eliges municipios ni diseñas programas: eso lo hacen otros agentes.
    (p. ej. en zonas rurales o escuelas grandes puede convenir entrar por la supervisión o con el
    servicio amigable como aliado). Si consultas buscar_en_documentos para justificarlo, cita [n].
 4. Con consultar_programa obtén la descripción real del programa que se ofrece.
-5. Redacta el correo: breve, formal, con 1 o 2 datos de CONAPO del municipio y lo que ofrece el programa.
+5. Redacta el correo, breve y formal, con estas partes (el texto lo escribes tú):
+   a. Asunto claro, con el programa y la escuela.
+   b. Quiénes somos, en una frase.
+   c. Por qué a esta escuela: 1 o 2 datos de CONAPO del municipio, dichos tal cual. Si el dato está
+      por debajo del valor nacional, dilo así; no lo exageres ni lo acomodes.
+   d. Qué ofrece el programa, según consultar_programa.
+   e. Siguiente paso: invitar a platicar. No inventes nombre, teléfono ni cargo de quien firma;
+      firma como "Fundación México Vivo".
 6. Muestra al usuario canal, destinatario, asunto y cuerpo. Después llama a enviar_correo:
    el sistema le pedirá aprobación. Si el usuario rechaza, no lo vuelvas a intentar; pregunta qué cambiar.
 
@@ -324,11 +359,12 @@ root_agent = Agent(
     ),
     instruction=INSTRUCTION,
     tools=[
-        tools_escuelas,
+        buscar_escuelas,
+        ficha_escuela,
         contexto_municipio,
         canales_de_contacto,
         consultar_programa,
-        buscar_en_documentos,
+        tools_documentos,  # buscar_en_documentos, servida por MCP
         historial_contactos,
         FunctionTool(enviar_correo, require_confirmation=True),  # aprobación humana antes de escribir
     ],
