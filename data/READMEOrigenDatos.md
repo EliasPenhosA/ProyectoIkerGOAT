@@ -37,3 +37,9 @@
 12. mexico_vivo_programas.csv (Sintético) Resumen hecho por ChatGPT 6 Luna sobre cada programa de Fundación México Vivo, una descripción y su ubicación en la página web
 
 13, 14. recursosFalsosFundacion.csv, contactosFalsosFundacion.csv (SINTÉTICOS) creados con los scripts en la carpeta Scripts crean situaciones ficticias de inventarios de la fundación y contactos falsos de escuelas (basadas en nombre a las de la SEP) pero con direcciones falsas creadas en el script para evitar que mande mail a escuelas reales.
+
+15. parametrosProgramasFalsos.csv (SINTÉTICA) creada con Scripts/GenParametrosFalsos.py (valores fijos, sin azar)
+
+¿Qué tiene? Parámetros operativos por programa que México Vivo no publica: costo por escuela, por alumno y viáticos, escuelas por facilitador y por mes, horas y kits por escuela, niveles que atiende, cupo de alumnos y aval requerido. Solo para Generación Viva, PARESS y Hablemos de Sexo y Amor (los mismos valores del escenario sintético del proyecto anterior). El Experto los compara contra un escenario de recursosFalsosFundacion.csv (variable ESCENARIO_RECURSOS, por defecto el 1); los demás programas quedan como INFORMACIÓN NO DISPONIBLE.
+
+Nota: el Experto usa como historial la bitácora que escribe el Contactador (bitacora_contactos.jsonl, no se sube a git) para no repetir un programa en el mismo municipio antes de 12 meses.

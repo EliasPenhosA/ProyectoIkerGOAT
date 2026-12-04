@@ -1,0 +1,4 @@
+program_id,nombre,modalidad,requiere_internet,costo_por_escuela,costo_por_alumno,viaticos_por_escuela,escuelas_por_facilitador_mes,capacidad_escuelas_mes,horas_por_escuela,kits_por_escuela,niveles,cupo_alumnos_por_escuela,aval,is_synthetic
+generacion_viva,Generación Viva,presencial_escolar,False,24590,40,4380,2,7,8,123,"secundaria,bachillerato",400,dirección escolar,True
+paress,PARESS (PARESS2030),mixta_formacion_y_digital,True,24370,90,2110,1,6,12,65,"secundaria,bachillerato",250,dirección escolar y un docente enlace,True
+hablemos_de_sexo_y_amor,Hablemos de Sexo y Amor,digital,True,4690,10,0,8,18,2,10,"secundaria,bachillerato",1500,dirección escolar,True
