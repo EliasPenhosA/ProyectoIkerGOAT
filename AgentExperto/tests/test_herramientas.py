@@ -218,11 +218,14 @@ class TestAgente(unittest.TestCase):
         from AgentExperto import agent
         nombres = {getattr(t, "__name__", "") for t in agent.crear_experto().tools}
         self.assertIn("registrar_decision", nombres)
+        from AgentExperto.harness import ArnesExperto
         estado = {}
-        cb = SimpleNamespace(state=estado)
-        agent._antes(cb)
-        agent._despues(cb)
+        cb = SimpleNamespace(state=estado, actions=SimpleNamespace(escalate=False), user_content=None)
+        arnes = ArnesExperto()
+        arnes.antes_agente(cb)
+        arnes.despues_agente(cb)
         self.assertTrue(estado["revision_experto"].startswith("DECISIÓN: REQUIERE INFORMACIÓN"))
+        self.assertTrue(cb.actions.escalate)      # la falla cerrada también corta el LoopAgent
 
     def test_instruccion_del_auditor(self):
         from AgentExperto.agent import INSTRUCTION_AUDITOR
