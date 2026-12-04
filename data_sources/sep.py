@@ -9,6 +9,7 @@
   domicilio, si es rural o urbana, quién la opera y su supervisión de zona / jefatura de sector.
 """
 import csv
+import re
 from functools import lru_cache
 
 from .base import DATA_DIR, leer_csv, normalizar
@@ -36,18 +37,24 @@ _COLUMNAS_CNCT = {
 _TIPOS_AUTORIDAD = {"supervision de zona de educacion", "jefatura de sector"}
 
 
+def normalizar_cct(cct: str) -> str:
+    """CCT tal como la escribió alguien -> mayúsculas, sin espacios ni guiones (" 07dst-0038o" -> "07DST0038O")."""
+    return re.sub(r"[\s-]+", "", str(cct or "")).upper()
+
+
 def _resumir_turnos(filas: list[dict]) -> dict:
     """Junta las filas de una misma escuela (una por turno) en un solo registro."""
     f = filas[0]
     return {
-        "cct": f["clavecct"],
+        "cct": normalizar_cct(f["clavecct"]),
         "nombre": f["n_cct"],
-        "nivel": f["nivel"],
+        "nivel": normalizar(f["nivel"]),
         "subnivel": f["subnivel"],
         "control": f["control"],
         "cve_mun": f["entidad"].zfill(2) + f["municipio"].zfill(3),
         "municipio": f["n_municipi"],
         "estado": f["n_entidad"],
+        "localidad": f["n_localidad"],
         "turnos": [x["n_turno"] for x in filas],
         "alumnos": sum(int(x["insc_t"] or 0) for x in filas),
         "alumnas": sum(int(x["muj_t"] or 0) for x in filas),
@@ -60,8 +67,19 @@ def _escuelas() -> dict[str, dict]:
     """{cct: resumen} de todas las escuelas de infoEscuelas.csv."""
     por_cct: dict[str, list[dict]] = {}
     for r in leer_csv("infoEscuelas.csv"):
-        por_cct.setdefault(r["clavecct"], []).append(r)
+        por_cct.setdefault(normalizar_cct(r["clavecct"]), []).append(r)
     return {cct: _resumir_turnos(filas) for cct, filas in por_cct.items()}
+
+
+@lru_cache(maxsize=1)
+def _por_municipio() -> dict[str, list[dict]]:
+    """{cve_mun: escuelas}, de la de más alumnos a la de menos."""
+    out: dict[str, list[dict]] = {}
+    for e in _escuelas().values():
+        out.setdefault(e["cve_mun"], []).append(e)
+    for lista in out.values():
+        lista.sort(key=lambda e: e["alumnos"], reverse=True)
+    return out
 
 
 @lru_cache(maxsize=1)
@@ -88,12 +106,12 @@ def _cnct() -> dict[str, dict]:
 
 def correo_escuela(cct: str) -> str | None:
     """Correo (sintético) de la escuela, o None si no tiene."""
-    return _correos().get(cct.strip().upper())
+    return _correos().get(normalizar_cct(cct))
 
 
 def catalogo_cct(cct: str) -> dict | None:
     """Fila de cnct2026.csv (columnas renombradas) de una escuela o autoridad educativa."""
-    return _cnct().get(cct.strip().upper())
+    return _cnct().get(normalizar_cct(cct))
 
 
 def escuelas_de_municipio(municipio: str, estado: str = "", nivel: str = "") -> list[dict]:
@@ -107,6 +125,14 @@ def escuelas_de_municipio(municipio: str, estado: str = "", nivel: str = "") -> 
     ]
 
 
+def escuelas_por_clave(cve_mun: str, nivel: str = "") -> list[dict]:
+    """Escuelas de un municipio por su clave INEGI de 5 dígitos (copias), de la más grande a la más chica."""
+    niv = normalizar(nivel)
+    return [dict(e) for e in _por_municipio().get(str(cve_mun).strip().zfill(5), [])
+            if not niv or e["nivel"] == niv]
+
+
 def escuela(cct: str) -> dict | None:
-    """Resumen de una escuela de infoEscuelas.csv (alumnos, docentes, turnos), o None."""
-    return _escuelas().get(cct.strip().upper())
+    """Resumen de una escuela de infoEscuelas.csv (alumnos, docentes, turnos) (copia), o None."""
+    e = _escuelas().get(normalizar_cct(cct))
+    return dict(e) if e else None

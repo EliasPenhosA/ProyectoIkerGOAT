@@ -1,13 +1,12 @@
-"""Herramientas del EXPERTO DE LA FUNDACIÓN (dueño: Iker). Traídas de ProyectoFinal_IA_Agentica (v2).
+"""Herramientas del EXPERTO DE LA FUNDACIÓN (dueño: Iker).
 
 El Experto recibe los municipios candidatos del Evaluador, conoce los programas de México Vivo
 (objetivos, población, requisitos), consulta los recursos disponibles, diseña una intervención
 viable y audita la propuesta: rechaza lo que no tiene sentido.
 
-Fuentes (data/, ver READMEOrigenDatos.md), con papeles distintos:
+Fuentes (data/, ver READMEOrigenDatos.md; se leen con data_sources/), con papeles distintos:
   - DOCUMENTAL: mexico_vivo_programas.csv (qué es cada programa, población, modalidad, URL).
-    El catálogo es pequeño (28 filas): search_programs busca por palabras, como el respaldo léxico
-    del proyecto anterior (aquí no hay colección RAG de programas).
+    El catálogo es pequeño (29 filas): search_programs busca por palabras.
   - OPERATIVA, SINTÉTICA:
       recursosFalsosFundacion.csv     escenario de recursos (presupuesto, facilitadores, horas, kits)
       parametrosProgramasFalsos.csv   costos, cupo, niveles, horas y kits por programa
@@ -17,7 +16,7 @@ Fuentes (data/, ver READMEOrigenDatos.md), con papeles distintos:
   - CANDIDATOS: ficha_para_experto del Evaluador (CONAPO, SEP 911, Servicios Amigables). El Experto
     NO copia las cifras del texto del Evaluador; las vuelve a leer de los datos.
 
-Reglas duras en código (no dependen del modelo), igual que en el proyecto anterior:
+Reglas duras en código (no dependen del modelo):
   - Si un dato no existe → INFORMACIÓN NO DISPONIBLE (nunca cero, nunca estimado por el LLM).
   - Costos, personal, capacidad y viabilidad se calculan aquí en Python.
   - registrar_decision NO acepta un APROBADO que no pase las reglas, aunque el modelo lo pida
@@ -26,18 +25,15 @@ Reglas duras en código (no dependen del modelo), igual que en el proyecto anter
     nunca queda vacío.
 """
 
-import json
 import math
 import re
-import unicodedata
 from datetime import date, timedelta
 from functools import lru_cache
 
-from AgentEvaluador.herramientas import escuela as escuela_sep
+import config
 from AgentEvaluador.herramientas import ficha_para_experto
-from data_sources.base import DATA_DIR, leer_csv, normalizar
-
-from . import config
+from data_sources import bitacora, fundacion, sep
+from data_sources.base import normalizar
 
 NO_DISP = "INFORMACIÓN NO DISPONIBLE"
 ORIGEN_SIM = ("SIMULADO (recursosFalsosFundacion.csv y parametrosProgramasFalsos.csv; no son datos "
@@ -55,31 +51,20 @@ _NO_PROGRAMA = ("histor", "recaudacion", "evento", "campana")
 
 
 # ================================================================ utilidades internas
-def _norm(t: str) -> str:
-    t = unicodedata.normalize("NFKD", (t or "").lower())
-    return "".join(c for c in t if not unicodedata.combining(c))
-
-
-def _slug(nombre: str) -> str:
-    """'PARESS (PARESS2030)' → 'paress'; 'Generación Viva' → 'generacion_viva'."""
-    sin_parentesis = re.sub(r"\(.*?\)", "", nombre)
-    return re.sub(r"[^a-z0-9]+", "_", _norm(sin_parentesis)).strip("_")
-
-
 def _lista(texto: str) -> list[str]:
     return [x.strip() for x in re.split(r",|\by\b", texto or "") if x.strip()]
 
 
 @lru_cache(maxsize=1)
 def _catalogo() -> dict[str, dict]:
-    """Programas VIGENTES de mexico_vivo_programas.csv con un program_id estable."""
+    """Programas VIGENTES del catálogo de la Fundación, por program_id."""
     out = {}
-    for r in leer_csv("mexico_vivo_programas.csv"):
-        if any(x in _norm(r["estado_verificacion"]) for x in _NO_VIGENTE):
+    for r in fundacion.programas():
+        if any(x in normalizar(r["estado_verificacion"]) for x in _NO_VIGENTE):
             continue
-        if any(x in _norm(r["tipo"]) for x in _NO_PROGRAMA):
+        if any(x in normalizar(r["tipo"]) for x in _NO_PROGRAMA):
             continue
-        pid = _slug(r["nombre"])
+        pid = r["program_id"]
         out[pid] = {"program_id": pid, "name": r["nombre"], "tipo": r["tipo"],
                     "description": r["descripcion_breve"],
                     "target_population": _lista(r["poblacion_objetivo"]),
@@ -107,29 +92,11 @@ def _es_juvenil(prog: dict) -> bool | None:
     poblacion = prog.get("target_population") or []
     if not poblacion:
         return None
-    return any(any(p in _norm(x) for p in POBLACION_JUVENIL) for x in poblacion)
-
-
-@lru_cache(maxsize=1)
-def _parametros_csv() -> dict[str, dict]:
-    ruta = DATA_DIR / "parametrosProgramasFalsos.csv"
-    if not ruta.exists():   # falta correr Scripts/GenParametrosFalsos.py
-        return {}
-    out = {}
-    for r in leer_csv("parametrosProgramasFalsos.csv"):
-        out[r["program_id"]] = {
-            **{k: float(r[k]) for k in ("costo_por_escuela", "costo_por_alumno", "viaticos_por_escuela")},
-            **{k: int(r[k]) for k in ("escuelas_por_facilitador_mes", "capacidad_escuelas_mes",
-                                      "horas_por_escuela", "kits_por_escuela",
-                                      "cupo_alumnos_por_escuela")},
-            "program_id": r["program_id"], "modalidad": r["modalidad"],
-            "requiere_internet": r["requiere_internet"].strip().lower() == "true",
-            "niveles": [n.strip() for n in r["niveles"].split(",") if n.strip()], "aval": r["aval"]}
-    return out
+    return any(any(p in normalizar(x) for p in POBLACION_JUVENIL) for x in poblacion)
 
 
 def _parametros(program_id: str) -> dict | None:
-    return _parametros_csv().get(program_id)
+    return fundacion.parametros_programa(program_id)
 
 
 def _requisitos(program_id: str) -> dict | None:
@@ -137,15 +104,9 @@ def _requisitos(program_id: str) -> dict | None:
     return ({k: p[k] for k in ("niveles", "cupo_alumnos_por_escuela", "aval")} if p else None)
 
 
-@lru_cache(maxsize=1)
 def _escenario() -> dict | None:
     """El escenario de recursos activo (config.ESCENARIO_RECURSOS)."""
-    for r in leer_csv("recursosFalsosFundacion.csv"):
-        if int(r["scenario_id"]) == config.ESCENARIO_RECURSOS:
-            return {"scenario_id": int(r["scenario_id"]), "budget_mxn": int(r["budget_mxn"]),
-                    "facilitators": int(r["facilitators"]), "available_hours": int(r["available_hours"]),
-                    "available_kits": int(r["available_kits"])}
-    return None
+    return fundacion.escenario_recursos(config.ESCENARIO_RECURSOS)
 
 
 def _presupuesto(program_id: str) -> dict | None:
@@ -171,38 +132,15 @@ def _inventario(program_id: str) -> list[dict]:
              "minimo_por_escuela": par["kits_por_escuela"], "almacen": NO_DISP}]
 
 
-@lru_cache(maxsize=1)
-def _alias_programas() -> list[tuple[str, str]]:
-    """(texto normalizado, program_id), del más largo al más corto, para leer la bitácora."""
-    pares = []
-    for pid, p in _catalogo().items():
-        pares += [(_norm(p["name"]), pid), (pid.replace("_", " "), pid)]
-    return sorted(pares, key=lambda x: -len(x[0]))
-
-
-def _program_id_de(texto: str) -> str:
-    t = _norm(texto)
-    return next((pid for alias, pid in _alias_programas() if alias and alias in t), "")
-
-
 def _bitacora() -> list[dict]:
-    """Contactos enviados por el Contactador, con municipio y program_id (si se reconocen)."""
-    if not config.BITACORA_PATH.exists():
-        return []
+    """Contactos enviados por el Contactador, con el municipio de la escuela (SEP) y el program_id."""
     out = []
-    with open(config.BITACORA_PATH, encoding="utf-8") as f:
-        for linea in f:
-            if not linea.strip():
-                continue
-            try:
-                r = json.loads(linea)
-            except json.JSONDecodeError:
-                continue
-            e = escuela_sep(r.get("cct", "")) or {}
-            out.append({"cct": r.get("cct"), "cve_mun": e.get("cve_mun"),
-                        "program_id": _program_id_de(r.get("programa", "")),
-                        "programa": r.get("programa"), "fecha_inicio": str(r.get("fecha", ""))[:10],
-                        "canal": r.get("canal"), "resultado": "contacto enviado"})
+    for r in bitacora.leer():
+        e = sep.escuela(r.get("cct", "")) or {}
+        out.append({"cct": r.get("cct"), "cve_mun": e.get("cve_mun"),
+                    "program_id": r.get("program_id", ""),
+                    "programa": r.get("programa"), "fecha_inicio": str(r.get("fecha", ""))[:10],
+                    "canal": r.get("canal"), "resultado": "contacto enviado"})
     return out
 
 
@@ -319,7 +257,7 @@ def _escuelas_de(cve_mun: str, ccts: list[str]) -> tuple[list[dict], list[str]]:
     limpias = list(dict.fromkeys(c.strip().upper() for c in ccts if c.strip()))
     buenas, ajenas = [], []
     for c in limpias:
-        e = escuela_sep(c)
+        e = sep.escuela(c)
         if e and e["cve_mun"] == cve_mun:
             buenas.append(_vista(e))
         else:
@@ -418,7 +356,7 @@ def _plan_para_programa(prog: dict, ficha: dict, escuelas: list[dict], plazo_mes
 
 def _limpiar(texto: str, maximo: int = 1500) -> str:
     """Texto libre del modelo para el plan: sin líneas DECISIÓN falsas y con largo acotado."""
-    lineas = [ln for ln in (texto or "").splitlines() if not _norm(ln).strip().lstrip("#* ").startswith("decision")]
+    lineas = [ln for ln in (texto or "").splitlines() if not normalizar(ln).lstrip("#* ").startswith("decision")]
     return "\n".join(lineas).strip()[:maximo]
 
 
@@ -436,7 +374,7 @@ _SOSPECHOSO = [
 
 
 def _alertas(texto: str) -> list[str]:
-    n = _norm(texto)
+    n = normalizar(texto)
     return [motivo for patron, motivo in _SOSPECHOSO if re.search(patron, n)]
 
 
@@ -474,7 +412,7 @@ def recibir_candidatos(texto: str = "", tool_context=None) -> dict:
     principal = principal.group(1).strip("`.") if principal else ""
     escuela = re.search(r"escuela solicitante:?\**[ \t]*:?[ \t]*([^\s,*(:]+)", propuesta, re.I)
     escuela = escuela.group(1).strip("`.").upper() if escuela else ""
-    if _norm(escuela) in ("ninguna", "ninguno", "-", ""):
+    if normalizar(escuela) in ("ninguna", "ninguno", "-", ""):
         escuela = ""
 
     claves = []
@@ -484,7 +422,7 @@ def recibir_candidatos(texto: str = "", tool_context=None) -> dict:
         c = c[0] or c[1]
         if c not in claves:
             claves.append(c)
-    if _norm(principal) in ("ninguno", "ninguna") and not escuela:
+    if normalizar(principal) in ("ninguno", "ninguna") and not escuela:
         return {"status": "sin_candidato", "veredicto_evaluador": veredicto or NO_DISP,
                 "alertas_contenido": alertas,
                 "mensaje": "El Evaluador no propone candidato (su veredicto no es ATENDER). No hay nada "
@@ -640,10 +578,10 @@ def search_programs(necesidad: str, k: int = 3) -> dict:
         dict con 'programas': program_id, nombre, descripción, coincidencias y fuente (URL).
     """
     k = max(1, min(int(k), 6))
-    palabras = {w for w in re.findall(r"\w{4,}", _norm(necesidad))}
+    palabras = {w for w in re.findall(r"\w{4,}", normalizar(necesidad))}
     puntaje = []
     for pid, p in _catalogo().items():
-        texto = _norm(" ".join([p["name"], p["description"], p["tipo"],
+        texto = normalizar(" ".join([p["name"], p["description"], p["tipo"],
                                 *p["target_population"], *p["delivery_channels"]]))
         puntaje.append((sum(w in texto for w in palabras), pid))
     programas = [{"program_id": pid, "nombre": _catalogo()[pid]["name"],
@@ -680,76 +618,14 @@ def get_program_details(program_id: str) -> dict:
     return {"status": "ok", "programa": ficha}
 
 
-# ================================================================ herramientas: recursos
-def get_available_resources(program_id: str, estado: str = "") -> dict:
-    """Recursos operativos para un programa: presupuesto, facilitadores, horas y kits del escenario.
+# ================================================================ viabilidad (interna)
+def _viabilidad(program_id: str, n_escuelas: int, n_alumnos: int,
+                escuelas_con_internet: int = -1, estado: str = "", plazo_meses: int = 3) -> dict:
+    """Presupuesto, personal, capacidad (horas y plazo), materiales (kits) e infraestructura de una
+    intervención. Si no es viable, calcula el máximo de escuelas que SÍ se podría atender.
 
-    Datos de un escenario SIMULADO (ver 'origen'). El presupuesto y el personal son de la fundación
-    (compartidos entre programas); el escenario no dice en qué estado vive cada facilitador.
-
-    Args:
-        program_id: Clave del programa.
-        estado: Estado de la intervención (sólo para reportarlo; no hay personal por estado).
-    """
-    prog, err = _programa_o_error(program_id)
-    if err:
-        return err
-    esc = _escenario()
-    return {"status": "ok", "programa": prog["name"], "origen": ORIGEN_SIM,
-            "escenario": esc["scenario_id"] if esc else NO_DISP,
-            "presupuesto": _presupuesto(program_id) or NO_DISP,
-            "personal_disponible": ({"en_el_estado": NO_DISP,
-                                     "en_el_pais": esc["facilitators"]} if esc else NO_DISP),
-            "horas_disponibles": esc["available_hours"] if esc else NO_DISP,
-            "inventario": _inventario(program_id) or NO_DISP}
-
-
-def calculate_intervention_cost(program_id: str, n_escuelas: int, n_alumnos: int) -> dict:
-    """Calcula el costo de una intervención con los parámetros operativos registrados.
-
-    Fórmula: escuelas × (costo_por_escuela + viáticos) + alumnos × costo_por_alumno.
-    También estima meses, facilitadores, horas y kits necesarios. NUNCA estimes costos sin esta
-    herramienta.
-
-    Args:
-        program_id: Clave del programa.
-        n_escuelas: Número de escuelas a atender.
-        n_alumnos: Total de alumnos de esas escuelas; -1 si se desconoce (usa el cupo como cota).
-    """
-    prog, err = _programa_o_error(program_id)
-    if err:
-        return err
-    if n_escuelas < 1 or n_alumnos < -1:
-        return {"status": "error", "mensaje": "n_escuelas debe ser ≥ 1 y n_alumnos ≥ 0 (o -1 si se desconoce)."}
-    par = _parametros(program_id)
-    if par is None:
-        return {"status": "no_disponible", "programa": prog["name"],
-                "mensaje": f"{NO_DISP}: el programa no tiene costos registrados; solicitarlos a la fundación."}
-    req = _requisitos(program_id)
-    return {"status": "ok", "programa": prog["name"], "origen": ORIGEN_SIM,
-            "parametros": {k: par[k] for k in ("costo_por_escuela", "costo_por_alumno",
-                                               "viaticos_por_escuela", "capacidad_escuelas_mes",
-                                               "escuelas_por_facilitador_mes", "horas_por_escuela",
-                                               "kits_por_escuela")},
-            **_costo(par, n_escuelas, n_alumnos, req["cupo_alumnos_por_escuela"] if req else None)}
-
-
-def check_feasibility(program_id: str, n_escuelas: int, n_alumnos: int,
-                      escuelas_con_internet: int = -1, estado: str = "", plazo_meses: int = 3) -> dict:
-    """Verifica si una intervención se puede ejecutar: presupuesto, personal, capacidad (horas y
-    plazo), materiales (kits) e infraestructura. Si no es viable, calcula el máximo de escuelas
-    que SÍ se podría atender.
-
-    Args:
-        program_id: Clave del programa.
-        n_escuelas: Escuelas propuestas.
-        n_alumnos: Alumnos totales de esas escuelas (-1 = desconocido).
-        escuelas_con_internet: Cuántas de esas escuelas tienen internet (-1 = desconocido).
-        estado: Estado de la intervención.
-        plazo_meses: Plazo máximo para ejecutarla (default 3).
-
-    Returns:
-        dict con viable ("SI" | "NO" | "INDETERMINADO"), checks por recurso y costo.
+    n_alumnos y escuelas_con_internet: -1 = desconocido. Regresa viable ("SI" | "NO" |
+    "INDETERMINADO"), checks por recurso y costo.
     """
     prog, err = _programa_o_error(program_id)
     if err:
@@ -766,24 +642,6 @@ def check_feasibility(program_id: str, n_escuelas: int, n_alumnos: int,
                          min(escuelas_con_internet, n) if escuelas_con_internet >= 0 else -1,
                          estado, plazo_meses)["viable"] == "SI"), 0)
     return out
-
-
-def get_intervention_history(cve_mun: str = "", program_id: str = "", meses: int = 24) -> dict:
-    """Contactos que la fundación ya envió (bitácora del Contactador), para no duplicar.
-
-    Args:
-        cve_mun: Clave INEGI del municipio (vacío = todos).
-        program_id: Clave del programa (vacío = todos).
-        meses: Ventana hacia atrás desde hoy (default 24).
-    """
-    desde = (date.fromisoformat(config.FECHA_HOY) - timedelta(days=30 * int(meses))).isoformat()
-    filas = [r for r in _bitacora() if r["fecha_inicio"] >= desde
-             and (not cve_mun or r["cve_mun"] == cve_mun.strip().zfill(5))
-             and (not program_id or r["program_id"] == program_id)]
-    filas.sort(key=lambda r: r["fecha_inicio"], reverse=True)
-    return {"status": "ok" if filas else "vacio",
-            "fuente": "bitácora de contactos del Contactador (data/bitacora_contactos.jsonl)",
-            "intervenciones": filas[:20] or NO_DISP}
 
 
 # ================================================================ herramientas: auditoría
@@ -875,7 +733,7 @@ def audit_proposal(cve_mun: str, municipio: str, estado: str, program_id: str, n
         hallazgos.append(f"El Evaluador mencionó '{programas_gobierno.strip()[:200]}', pero no está en el "
                          f"directorio de Servicios Amigables ligado al municipio: verificar.")
 
-    viab = (check_feasibility(program_id, n_esc, n_alu, n_int, estado) if n_esc >= 1
+    viab = (_viabilidad(program_id, n_esc, n_alu, n_int, estado) if n_esc >= 1
             else {"viable": "NO", "checks": [], "costo": None})
 
     if any(h.startswith("BLOQUEANTE") for h in hallazgos) or viab["viable"] == "NO":
@@ -973,7 +831,7 @@ def registrar_decision(decision: str, cve_mun: str = "", program_id: str = "", c
     Returns:
         dict con status, decision, plan (texto que leerán los demás) y cierra_ciclo.
     """
-    d = _norm(decision).upper().replace("INFORMACION", "INFORMACIÓN").strip()
+    d = normalizar(decision).upper().replace("INFORMACION", "INFORMACIÓN")
     if d not in DECISIONES:
         return {"status": "error", "mensaje": f"decision inválida; usa una de {list(DECISIONES)}"}
 

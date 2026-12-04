@@ -1,4 +1,4 @@
-"""Agente Evaluador (dueño: Meyer). Traído de ProyectoFinal_IA_Agentica con la misma lógica.
+"""Agente Evaluador (dueño: Meyer).
 
 Proceso real de México Vivo: una escuela solicita una jornada o taller de Generación Viva y el
 Evaluador decide si conviene atenderla (y con qué prioridad) o si hay que escalarla. La decisión
@@ -6,43 +6,30 @@ la calculan reglas en código (evaluar_solicitud): necesidad del municipio (fecu
 marginación), cobertura del gobierno que ya existe (Servicios Amigables) y datos de la escuela (SEP).
 Sin solicitud, propone municipios de forma proactiva (municipios_sin_cobertura).
 
-Tipos de herramienta:
-  - MCP  → mcp_evaluador/server.py (evaluar_solicitud, priorizar_solicitudes, municipios_sin_cobertura,
-           municipios_prioritarios, perfil_municipio, escuelas_municipio, cobertura_gobierno,
-           buscar_centros_amigables, comparar_municipios, ficha_para_experto). Sólo lectura.
-  - buscar_centros_amigables era RAG sobre el PDF del directorio; aquí el directorio ya es una tabla
-    (servicios_amigables.csv) y se busca por texto. buscar_fecundidad (RAG de la TEFA de CONAPO + su
-    metodología) NO se implementó: este repo no tiene esa colección ni el PDF de metodología, y las
-    cifras de TEFA ya las dan las herramientas MCP.
+Herramientas: funciones propias de solo lectura (herramientas.py), sobre data_sources/.
 Escribe en el estado: state["candidatos"]        (lo lee el Experto)
 Lee del estado:       state["revision_experto"]  (si el Experto rechazó, para corregir)
 """
-import sys
-from pathlib import Path
-
 from google.adk.agents import Agent
-from google.adk.tools.mcp_tool import McpToolset
-from google.adk.tools.mcp_tool.mcp_session_manager import StdioConnectionParams
-from mcp import StdioServerParameters
 
-from . import config
+import config
 
-SERVER_MCP = Path(__file__).resolve().parent / "mcp_evaluador" / "server.py"
+from .herramientas import (
+    buscar_centros_amigables,
+    cobertura_gobierno,
+    comparar_municipios,
+    escuelas_municipio,
+    evaluar_solicitud,
+    ficha_para_experto,
+    municipios_prioritarios,
+    municipios_sin_cobertura,
+    perfil_municipio,
+    priorizar_solicitudes,
+)
 
-
-def _mcp_datos_publicos() -> McpToolset:
-    """Una conexión nueva por agente (un McpToolset no se comparte entre agentes)."""
-    return McpToolset(
-        connection_params=StdioConnectionParams(
-            server_params=StdioServerParameters(
-                command=sys.executable, args=[str(SERVER_MCP)],
-                # El cliente stdio sólo hereda HOME/PATH/…: se pasa la carpeta de datos para que el
-                # servidor lea los mismos archivos que este proceso.
-                env={"PROYECTO_DATA_DIR": str(config.DATA_DIR)},
-            ),
-            timeout=30,
-        ),
-    )
+HERRAMIENTAS = [evaluar_solicitud, priorizar_solicitudes, ficha_para_experto, municipios_sin_cobertura,
+                municipios_prioritarios, perfil_municipio, escuelas_municipio, comparar_municipios,
+                cobertura_gobierno, buscar_centros_amigables]
 
 
 INSTRUCTION = """## ROL Y ALCANCE
@@ -53,16 +40,16 @@ proactiva de municipios y lo dices así. NO eliges el programa ni contactas a na
 el Experto y el Contactador.
 
 ## HERRAMIENTAS
-- evaluar_solicitud (MCP): veredicto de UNA solicitud (ATENDER con prioridad alta/media/baja,
+- evaluar_solicitud: veredicto de UNA solicitud (ATENDER con prioridad alta/media/baja,
   DISCREPANCIA, REQUIERE_INFORMACION o FUERA_DE_ALCANCE), calculado con reglas en código.
-- priorizar_solicitudes (MCP): ordena VARIAS solicitudes con las mismas reglas.
-- ficha_para_experto (MCP): úsala SIEMPRE para la escuela o el municipio que propongas; con
+- priorizar_solicitudes: ordena VARIAS solicitudes con las mismas reglas.
+- ficha_para_experto: úsala SIEMPRE para la escuela o el municipio que propongas; con
   cct trae los datos exactos de esa escuela que el Experto necesita para auditar.
-- municipios_sin_cobertura (MCP): ranking de municipios para la propuesta proactiva.
-- municipios_prioritarios / perfil_municipio / escuelas_municipio / comparar_municipios (MCP):
+- municipios_sin_cobertura: ranking de municipios para la propuesta proactiva.
+- municipios_prioritarios / perfil_municipio / escuelas_municipio / comparar_municipios:
   detalle de CONAPO y SEP.
-- cobertura_gobierno (MCP): Servicios Amigables de la Secretaría de Salud ligados al municipio.
-  buscar_centros_amigables (MCP): búsqueda por texto en el mismo directorio, para confirmar
+- cobertura_gobierno: Servicios Amigables de la Secretaría de Salud ligados al municipio.
+  buscar_centros_amigables: búsqueda por texto en el mismo directorio, para confirmar
   cuando cobertura_gobierno no encuentra nada (hay nombres de municipio mal escritos). Cita como
   [Directorio de Servicios Amigables, Secretaría de Salud].
 - Si una herramienta falla o regresa vacío, dilo; nunca rellenes con datos inventados.
@@ -154,7 +141,7 @@ def crear_evaluador(nombre: str = "agente_evaluador", tipo_modelo: str = "cotidi
         description="Evalúa solicitudes de escuelas (atender, prioridad o escalar) y propone "
                     "municipios; también responde preguntas sobre datos públicos.",
         instruction=INSTRUCTION,
-        tools=[_mcp_datos_publicos()],
+        tools=HERRAMIENTAS,
         output_key="candidatos",
     )
 

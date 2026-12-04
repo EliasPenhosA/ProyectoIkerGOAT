@@ -35,3 +35,35 @@ def normalizar(texto: str | None) -> str:
         return ""
     sin_acentos = unicodedata.normalize("NFKD", texto).encode("ascii", "ignore").decode()
     return " ".join(sin_acentos.lower().split())
+
+
+# Nombre corto de cada estado, igual al que usan la SEP (infoEscuelas.csv) y salud.py
+ESTADOS = ["Aguascalientes", "Baja California Sur", "Baja California", "Campeche", "Chiapas",
+           "Chihuahua", "Ciudad de México", "Coahuila", "Colima", "Durango", "Guanajuato",
+           "Guerrero", "Hidalgo", "Jalisco", "México", "Michoacán", "Morelos", "Nayarit",
+           "Nuevo León", "Oaxaca", "Puebla", "Querétaro", "Quintana Roo", "San Luis Potosí",
+           "Sinaloa", "Sonora", "Tabasco", "Tamaulipas", "Tlaxcala", "Veracruz", "Yucatán",
+           "Zacatecas"]
+_ALIAS_ESTADO = {"coahuila de zaragoza": "Coahuila", "michoacan de ocampo": "Michoacán",
+                 "veracruz de ignacio de la llave": "Veracruz", "estado de mexico": "México",
+                 "edomex": "México", "edo mex": "México", "cdmx": "Ciudad de México",
+                 "distrito federal": "Ciudad de México"}
+
+
+def estado_canonico(texto: str) -> str:
+    """Nombre corto del estado ("Coahuila de Zaragoza" -> "Coahuila", "Estado de México" -> "México").
+
+    CONAPO usa nombres largos y la SEP cortos; con esto se pueden comparar. "" si no se reconoce.
+    """
+    n = normalizar(texto)
+    if n in _ALIAS_ESTADO:
+        return _ALIAS_ESTADO[n]
+    return next((e for e in ESTADOS if normalizar(e) == n), "")
+
+
+def mismo_estado(filtro: str, estado: str) -> bool:
+    """Filtro de estado escrito por el usuario (vacío = todos). Acepta nombre corto, largo o parcial."""
+    if not filtro:
+        return True
+    canon = estado_canonico(filtro)
+    return estado == canon if canon else normalizar(filtro) in normalizar(estado)

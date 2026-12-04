@@ -1,11 +1,13 @@
 """Pruebas de las herramientas del Evaluador con los datos reales de data/ (no llaman al modelo).
 
 Correr desde la raíz:  .venv/bin/python -m unittest discover -s AgentEvaluador/tests -t .
-Son las mismas reglas que en ProyectoFinal_IA_Agentica, con escuelas reales del formato 911.
+Escuelas reales del formato 911.
 """
 import unittest
 
 from AgentEvaluador import herramientas as h
+from data_sources import conapo, salud, sep
+from data_sources.base import estado_canonico
 
 ALTA = "07DST0038O"          # Sec. Técnica 38, Bochil (07013), Chiapas: necesidad alta, sin cobertura
 CON_COBERTURA = "01DST0016I"  # Sec. Técnica 16, Asientos (01002): percentil 0.69 → alta, baja a media
@@ -16,7 +18,7 @@ SIN_TEFA = "02DST0006A"       # San Felipe (02007): CONAPO no da TEFA → requie
 
 class TestReglasPuras(unittest.TestCase):
     def test_cct_se_normaliza_y_se_lee_el_nivel(self):
-        self.assertEqual(h._normalizar_cct(" 07dpr-0001x "), "07DPR0001X")
+        self.assertEqual(sep.normalizar_cct(" 07dpr-0001x "), "07DPR0001X")
         self.assertEqual(h._nivel_por_cct("07DPR0001X"), "primaria")
         self.assertEqual(h._nivel_por_cct("07DTV0003K"), "secundaria")
         self.assertEqual(h._nivel_por_cct("20ECB0001Z"), "bachillerato")
@@ -53,18 +55,18 @@ class TestReglasPuras(unittest.TestCase):
 
 class TestDatosReales(unittest.TestCase):
     def test_estados_canonicos(self):
-        self.assertEqual(h.estado_canonico("Coahuila de Zaragoza"), "Coahuila")
-        self.assertEqual(h.estado_canonico("Estado de México"), "México")
-        self.assertEqual(h.estado_canonico("CDMX"), "Ciudad de México")
-        self.assertEqual(h.estado_canonico("Gotham"), "")
+        self.assertEqual(estado_canonico("Coahuila de Zaragoza"), "Coahuila")
+        self.assertEqual(estado_canonico("Estado de México"), "México")
+        self.assertEqual(estado_canonico("CDMX"), "Ciudad de México")
+        self.assertEqual(estado_canonico("Gotham"), "")
 
     def test_municipio_une_conapo_y_marginacion(self):
-        m = h._municipios()["07013"]
+        m = conapo.municipio("07013")
         self.assertEqual((m["municipio"], m["estado"], m["grado_marginacion"]), ("Bochil", "Chiapas", "Alto"))
         self.assertGreater(m["tef_adolescente"], 90)
 
     def test_servicios_amigables_ligados_por_estado_y_nombre(self):
-        self.assertGreater(sum(len(v) for v in h._servicios_por_mun().values()), 3000)
+        self.assertGreater(sum(len(salud.servicios_de_municipio(c)) for c in conapo.municipios()), 3000)
         self.assertTrue(h.cobertura_gobierno("01002")["tiene_cobertura"])
         self.assertFalse(h.cobertura_gobierno("07013")["tiene_cobertura"])
         self.assertEqual(h.cobertura_gobierno("99999")["status"], "error")
@@ -137,7 +139,7 @@ class TestDatosReales(unittest.TestCase):
 
 class TestModelo(unittest.TestCase):
     def test_evaluador_usa_haiku_y_solo_anthropic(self):
-        from AgentEvaluador import config
+        import config
         from AgentEvaluador.agent import crear_evaluador
         self.assertEqual(crear_evaluador().model.model, config.MODELO_COTIDIANO)
         self.assertEqual(crear_evaluador("e", "experto").model.model, config.MODELO_EXPERTO)

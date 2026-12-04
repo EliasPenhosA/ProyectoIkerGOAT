@@ -1,7 +1,6 @@
 """Servidor MCP del Contactador (stdio): búsqueda en las guías ENAPEA y PARESS (RAG), solo lectura.
 
 Igual que en el hackathon: no se reescriben las herramientas, se importan de agent.py y se registran.
-Prueba:  .venv/bin/python AgentContactador/mcp_contactador/probar_tools.py
 Ojo: un servidor stdio habla por stdout; un print() rompe la conexión (usen sys.stderr).
 """
 import sys

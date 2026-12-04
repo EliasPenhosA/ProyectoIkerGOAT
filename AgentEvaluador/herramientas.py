@@ -1,191 +1,49 @@
-"""Herramientas del EVALUADOR (dueño: Meyer) sobre datos públicos.
+"""Herramientas del EVALUADOR (dueño: Meyer) sobre datos públicos, leídos con data_sources/.
 
-Misma lógica que el Evaluador de ProyectoFinal_IA_Agentica (evaluar_solicitud, ranking, percentil,
-discrepancias), adaptada a los archivos de data/ de este repo (ver data/READMEOrigenDatos.md):
+  - CONAPO   TEFA 2023 y marginación 2015 por municipio; embarazo en niñas de 10 a 14 por estado
+  - SEP      formato 911: alumnos, docentes y turnos por escuela
+  - Salud    directorio de Servicios Amigables (cobertura de gobierno)
 
-  - CONAPO   datos_por_estado.csv       TEFA 2023 por municipio, región y nivel TEFA        (REAL)
-             imm_dp2_2015.csv           grado e índice de marginación 2015                  (REAL)
-             NacNinias10a14.csv         nacimientos en niñas de 10 a 14 años, por estado    (REAL)
-  - SEP      infoEscuelas.csv           formato 911: alumnos, docentes, turnos por escuela  (REAL)
-  - Salud    servicios_amigables.csv    directorio de Servicios Amigables (cobertura de gobierno)
-
-Diferencias con los datos del proyecto anterior (cambian los datos, no las reglas):
+Notas de los datos:
   - El formato 911 SÍ trae la matrícula, pero NO trae conectividad: internet y computadoras
     siempre son "desconocido" (None / -1), nunca "sin internet".
-  - El directorio de Servicios Amigables ya es una tabla (antes era un PDF por RAG). Se liga al
-    municipio por estado + nombre; los nombres mal escritos en el directorio no se ligan, por eso
-    está buscar_centros_amigables (búsqueda por texto, mismo papel que el RAG del PDF) para confirmar.
+  - El directorio de Servicios Amigables se liga al municipio por estado + nombre; los nombres mal
+    escritos no se ligan, por eso está buscar_centros_amigables (búsqueda por texto) para confirmar.
   - Ningún dato de contacto de escuelas: los correos son del Contactador (mínimo privilegio).
 
-Estas funciones se registran en mcp_evaluador/server.py y el Evaluador las consume por MCP.
 Reglas: herramientas específicas, regresar poco (top N, columnas útiles), el código decide.
 """
 
 import re
-import unicodedata
 from functools import lru_cache
 
-from data_sources import salud
-from data_sources.base import leer_csv, normalizar
+from data_sources import conapo, salud, sep
+from data_sources.base import mismo_estado, normalizar
 
 FUENTES = ("CONAPO 2023 (fecundidad adolescente), CONAPO 2015 (marginación), SEP formato 911 "
            "(escuelas), Directorio de Servicios Amigables de la Secretaría de Salud (gobierno)")
 
-# ------------------------------------------------------------------ estados
-_ESTADOS = ["Aguascalientes", "Baja California Sur", "Baja California", "Campeche", "Chiapas",
-            "Chihuahua", "Ciudad de México", "Coahuila", "Colima", "Durango", "Guanajuato",
-            "Guerrero", "Hidalgo", "Jalisco", "México", "Michoacán", "Morelos", "Nayarit",
-            "Nuevo León", "Oaxaca", "Puebla", "Querétaro", "Quintana Roo", "San Luis Potosí",
-            "Sinaloa", "Sonora", "Tabasco", "Tamaulipas", "Tlaxcala", "Veracruz", "Yucatán",
-            "Zacatecas"]
-_ALIAS_ESTADO = {"coahuila de zaragoza": "Coahuila", "michoacan de ocampo": "Michoacán",
-                 "veracruz de ignacio de la llave": "Veracruz", "estado de mexico": "México",
-                 "edomex": "México", "edo mex": "México", "cdmx": "Ciudad de México",
-                 "distrito federal": "Ciudad de México"}
 
-
-def estado_canonico(texto: str) -> str:
-    """Nombre corto del estado, igual al de la SEP ("Coahuila de Zaragoza" → "Coahuila",
-    "Estado de México" → "México"); "" si no se reconoce."""
-    n = normalizar(texto)
-    if n in _ALIAS_ESTADO:
-        return _ALIAS_ESTADO[n]
-    return next((e for e in _ESTADOS if normalizar(e) == n), "")
-
-
-def _mismo_estado(filtro: str, estado: str) -> bool:
-    """Filtro de estado del usuario (vacío = todos). Acepta nombre corto, largo o parcial."""
-    if not filtro:
-        return True
-    canon = estado_canonico(filtro)
-    return estado == canon if canon else normalizar(filtro) in normalizar(estado)
-
-
-def _numero(texto) -> float | None:
-    try:
-        return float(str(texto).replace(",", "").strip())
-    except (TypeError, ValueError):
-        return None
-
-
-# ------------------------------------------------------------------ tablas en memoria
-@lru_cache(maxsize=1)
-def _municipios() -> dict[str, dict]:
-    """{cve_mun: municipio} con TEFA 2023 (CONAPO) y marginación 2015 (CONAPO)."""
-    out: dict[str, dict] = {}
-    for r in leer_csv("imm_dp2_2015.csv"):
-        cve = r["CVE_MUN"].strip().zfill(5)
-        out[cve] = {"cve_mun": cve, "municipio": r["NOM_MUN"], "estado": estado_canonico(r["NOM_ENT"]),
-                    "region": None, "poblacion_15_19": None, "tef_adolescente": None,
-                    "nivel_tefa": None, "tefa_usa_valor_regional": None,
-                    "poblacion_total": int(_numero(r["POB_TOT"]) or 0) or None,
-                    "indice_marginacion": _numero(r["IM_2015"]), "grado_marginacion": r["GM_2015"] or None}
-    for r in leer_csv("datos_por_estado.csv"):
-        cve = r["Clave del municipio"].strip().zfill(5)
-        m = out.setdefault(cve, {"cve_mun": cve, "municipio": r["Municipio"],
-                                 "estado": estado_canonico(r["Entidad federativa"]),
-                                 "poblacion_total": None, "indice_marginacion": None,
-                                 "grado_marginacion": None})
-        poblacion = _numero(r["Mujeres de 15 a 19 años"])
-        m.update({"region": r["Región"] or None,
-                  "poblacion_15_19": int(poblacion) if poblacion is not None else None,
-                  "tef_adolescente": _numero(r["Tasa específica de fecundidad adolescente (TEFA)"]),
-                  "nivel_tefa": r["Niveles TEFA"] or None,
-                  "tefa_usa_valor_regional": r["TEFA usa valor regional"] or None})
-    return out
-
-
-@lru_cache(maxsize=1)
-def _escuelas() -> dict[str, dict]:
-    """{cct: escuela} del formato 911. Una escuela puede venir en varias filas (una por turno).
-
-    alumnos > 0 = matrícula verificada; 0 = desconocida. Internet/computadoras: el 911 de este
-    proyecto no los trae → None (desconocido).
-    """
-    por_cct: dict[str, list[dict]] = {}
-    for r in leer_csv("infoEscuelas.csv"):
-        por_cct.setdefault(r["clavecct"].strip().upper(), []).append(r)
-    out = {}
-    for cct, filas in por_cct.items():
-        f = filas[0]
-        out[cct] = {"cct": cct, "nombre": f["n_cct"], "nivel": normalizar(f["nivel"]),
-                    "subnivel": f["subnivel"], "sostenimiento": f["control"],
-                    "cve_mun": f["entidad"].zfill(2) + f["municipio"].zfill(3),
-                    "localidad": f["n_localidad"],
-                    "turnos": [x["n_turno"] for x in filas],
-                    "alumnos": sum(int(_numero(x["insc_t"]) or 0) for x in filas),
-                    "docentes": sum(int(_numero(x["tot_doc"]) or 0) for x in filas),
-                    "tiene_internet": None, "tiene_computadoras": None}
-    return out
-
-
-@lru_cache(maxsize=1)
-def _escuelas_por_mun() -> dict[str, list[dict]]:
-    out: dict[str, list[dict]] = {}
-    for e in _escuelas().values():
-        out.setdefault(e["cve_mun"], []).append(e)
-    for lista in out.values():
-        lista.sort(key=lambda e: e["alumnos"], reverse=True)
-    return out
-
-
-@lru_cache(maxsize=1)
-def _servicios_por_mun() -> dict[str, list[dict]]:
-    """Servicios Amigables ligados a su cve_mun por (estado, nombre del municipio).
-
-    El directorio no trae clave; el estado sale del código postal (data_sources.salud).
-    """
-    indice = {(m["estado"], normalizar(m["municipio"])): cve for cve, m in _municipios().items()}
-    out: dict[str, list[dict]] = {}
-    for s in salud._servicios():
-        cve = indice.get((estado_canonico(s["estado"]), normalizar(s["municipio"])))
-        if cve:
-            out.setdefault(cve, []).append({
-                "tipo": "Servicio Amigable", "nombre": s["unidad"],
-                "institucion": "Secretaría de Salud", "localidad": s["municipio"],
-                "fuente": "Directorio de Servicios Amigables (Secretaría de Salud)",
-                "origen": "REAL"})
-    return out
-
-
-@lru_cache(maxsize=1)
-def _embarazo_infantil() -> dict[str, dict]:
-    """{cve_ent: último año} de nacimientos en niñas de 10 a 14 años (CONAPO/Salud, por estado)."""
-    out: dict[str, dict] = {}
-    for r in leer_csv("NacNinias10a14.csv"):
-        cve, anio = r["cve_ent"].zfill(2), r["anio"][:4]
-        if cve not in out or anio > out[cve]["anio"]:
-            out[cve] = {"anio": anio, "estado": r["nom_ent"],
-                        "nacimientos_10_14": int(_numero(r["nacajus_10_14"]) or 0),
-                        "tasa_fecundidad_12_14": _numero(r["tasafec_12_14"])}
-    return out
+def _servicios(cve_mun: str) -> list[dict]:
+    """Servicios Amigables ligados al municipio, sin datos de contacto (no hacen falta para evaluar)."""
+    return [{"tipo": "Servicio Amigable", "nombre": s["unidad"],
+             "institucion": "Secretaría de Salud", "localidad": s["municipio"],
+             "fuente": "Directorio de Servicios Amigables (Secretaría de Salud)", "origen": "REAL"}
+            for s in salud.servicios_de_municipio(cve_mun)]
 
 
 def _contexto_10_14(cve_mun: str) -> dict | None:
     """Embarazo infantil del ESTADO (no del municipio): contexto ENAPEA, no entra al puntaje."""
-    e = _embarazo_infantil().get(cve_mun[:2])
-    nac = _embarazo_infantil().get("00")
+    e = conapo.embarazo_infantil_estado(cve_mun)
     if not e:
         return None
-    return {**e, "nacional_mismo_anio": nac["tasa_fecundidad_12_14"] if nac else None,
-            "nota": "Dato estatal (no municipal). Contexto para la meta ENAPEA de erradicar el "
-                    "embarazo en niñas de 10 a 14 años; no se usa para ordenar municipios."}
+    return {**e, "nota": "Dato estatal (no municipal). Contexto para la meta ENAPEA de erradicar el "
+                         "embarazo en niñas de 10 a 14 años; no se usa para ordenar municipios."}
 
 
-def _servicios(cve_mun: str) -> list[dict]:
-    return list(_servicios_por_mun().get(cve_mun, []))
-
-
-def escuela(cct: str) -> dict | None:
-    """Escuela del formato 911 por CCT (copia), o None. No es herramienta: la usa el Experto."""
-    e = _escuelas().get(_normalizar_cct(cct))
-    return dict(e) if e else None
-
-
-def _clave(cve_mun: str) -> str:
-    """Claves INEGI de 5 dígitos: "7008" → "07008"."""
-    c = str(cve_mun or "").strip()
-    return c.zfill(5) if c.isdigit() else c
+def _campos(e: dict, campos: tuple) -> dict:
+    """Solo las columnas pedidas. tiene_internet / tiene_computadoras no vienen en la SEP -> None."""
+    return {k: e.get(k) for k in campos}
 
 
 # ------------------------------------------------------------------ municipios
@@ -202,8 +60,8 @@ def municipios_prioritarios(estado: str = "", top_n: int = 10) -> dict:
         dict con 'municipios': cve_mun, municipio, estado, tef_adolescente, grado_marginacion.
     """
     top_n = max(1, min(int(top_n), 25))
-    filas = [m for m in _municipios().values()
-             if m["tef_adolescente"] is not None and _mismo_estado(estado, m["estado"])]
+    filas = [m for m in conapo.municipios().values()
+             if m["tef_adolescente"] is not None and mismo_estado(estado, m["estado"])]
     if not filas:
         return {"status": "vacio", "mensaje": f"No hay municipios para estado={estado!r}."}
     filas.sort(key=lambda m: m["tef_adolescente"], reverse=True)
@@ -223,12 +81,12 @@ def perfil_municipio(cve_mun: str) -> dict:
         dict con los indicadores del municipio, conteos de escuelas por nivel y el contexto estatal
         de embarazo en niñas de 10 a 14 años.
     """
-    cve = _clave(cve_mun)
-    m = _municipios().get(cve)
+    cve = conapo.clave_municipio(cve_mun)
+    m = conapo.municipio(cve)
     if not m:
         return {"status": "error", "mensaje": f"No existe el municipio {cve_mun!r}."}
     por_nivel: dict[str, dict] = {}
-    for e in _escuelas_por_mun().get(cve, []):
+    for e in sep.escuelas_por_clave(cve):
         n = por_nivel.setdefault(e["nivel"], {"nivel": e["nivel"], "escuelas": 0, "alumnos": 0,
                                               "docentes": 0, "con_internet": None})
         n["escuelas"] += 1
@@ -252,15 +110,13 @@ def escuelas_municipio(cve_mun: str, nivel: str = "secundaria", limite: int = 15
         limite: Máximo de escuelas a regresar (máximo 30).
 
     Returns:
-        dict con 'escuelas': cct, nombre, nivel, sostenimiento, localidad, alumnos, docentes,
+        dict con 'escuelas': cct, nombre, nivel, control, localidad, alumnos, docentes,
         turnos, tiene_internet (None = la SEP no lo informa).
     """
     limite = max(1, min(int(limite), 30))
-    niv = normalizar(nivel)
-    filas = [_vista_escuela({k: e[k] for k in ("cct", "nombre", "nivel", "sostenimiento", "localidad",
-                                               "alumnos", "docentes", "turnos", "tiene_internet",
-                                               "tiene_computadoras")})
-             for e in _escuelas_por_mun().get(_clave(cve_mun), []) if not niv or e["nivel"] == niv]
+    filas = [_vista_escuela(_campos(e, ("cct", "nombre", "nivel", "control", "localidad", "alumnos",
+                                        "docentes", "turnos", "tiene_internet", "tiene_computadoras")))
+             for e in sep.escuelas_por_clave(conapo.clave_municipio(cve_mun), nivel)]
     return {"status": "ok" if filas else "vacio", "escuelas": filas[:limite]}
 
 
@@ -283,8 +139,8 @@ def cobertura_gobierno(cve_mun: str) -> dict:
     Returns:
         dict con 'servicios' (tipo, nombre, institución, fuente) y 'tiene_cobertura' (bool).
     """
-    cve = _clave(cve_mun)
-    if cve not in _municipios():
+    cve = conapo.clave_municipio(cve_mun)
+    if cve not in conapo.municipios():
         return {"status": "error", "mensaje": f"No existe el municipio {cve_mun!r}."}
     srv = _servicios(cve)
     return {"status": "ok", "cve_mun": cve, "tiene_cobertura": bool(srv), "servicios": srv,
@@ -313,15 +169,13 @@ def buscar_centros_amigables(consulta: str, estado: str = "", k: int = 5) -> dic
         return {"status": "error", "mensaje": "Da al menos 3 letras para buscar."}
     limite = max(1, min(int(k), 20))
     res = [{k: s[k] for k in ("municipio", "estado", "unidad", "direccion")}
-           for s in salud._servicios()
-           if _mismo_estado(estado, estado_canonico(s["estado"]) or s["estado"])
-           and any(buscado in normalizar(s[c]) for c in ("municipio", "unidad", "direccion"))]
+           for s in salud.buscar_servicios(consulta, estado)]
     return {"status": "ok" if res else "vacio", "total": len(res), "resultados": res[:limite],
             "fuente": "Directorio de Servicios Amigables (Secretaría de Salud)"}
 
 
 def _resumen_escuelas(cve_mun: str) -> dict:
-    esc = [e for e in _escuelas_por_mun().get(cve_mun, []) if e["nivel"] in NIVELES_OBJETIVO]
+    esc = [e for e in sep.escuelas_por_clave(cve_mun) if e["nivel"] in NIVELES_OBJETIVO]
     r = {"n_escuelas": len(esc), "n_alumnos": sum(e["alumnos"] for e in esc),
          # El 911 de este proyecto no trae conectividad: -1 = desconocido (nunca "sin internet").
          "escuelas_con_internet": -1, "escuelas_con_computadoras": -1}
@@ -374,7 +228,7 @@ def _fila_ranking(m: dict) -> dict:
     return {"cve_mun": m["cve_mun"], "municipio": m["municipio"], "estado": m["estado"],
             "tef_adolescente": m["tef_adolescente"], "indice_marginacion": m["indice_marginacion"],
             "grado_marginacion": m["grado_marginacion"],
-            "n_escuelas": sum(1 for e in _escuelas_por_mun().get(m["cve_mun"], [])
+            "n_escuelas": sum(1 for e in sep.escuelas_por_clave(m["cve_mun"])
                               if e["nivel"] in NIVELES_OBJETIVO),
             "cobertura_gobierno": len(_servicios(m["cve_mun"]))}
 
@@ -396,7 +250,7 @@ def municipios_sin_cobertura(estado: str = "", top_n: int = 5, incluir_cubiertos
         dict con 'municipios' ordenados por puntaje_prioridad, con desglose del puntaje.
     """
     top_n = max(1, min(int(top_n), 15))
-    filas = [_fila_ranking(m) for m in _municipios().values() if _mismo_estado(estado, m["estado"])]
+    filas = [_fila_ranking(m) for m in conapo.municipios().values() if mismo_estado(estado, m["estado"])]
     if not filas:
         return {"status": "vacio", "mensaje": f"No hay municipios para estado={estado!r}."}
     descartados_sin_escuelas = sum(1 for f in filas if f["n_escuelas"] == 0)
@@ -420,12 +274,12 @@ def comparar_municipios(cves: str) -> dict:
     Returns:
         dict con 'comparacion' ordenada por puntaje_prioridad y 'no_encontrados'.
     """
-    claves = [_clave(c) for c in cves.split(",") if c.strip()][:5]
+    claves = [conapo.clave_municipio(c) for c in cves.split(",") if c.strip()][:5]
     if len(claves) < 2:
         return {"status": "error", "mensaje": "Da al menos 2 claves separadas por coma."}
     filas, faltan = [], []
     for cve in claves:
-        m = _municipios().get(cve)
+        m = conapo.municipio(cve)
         if not m:
             faltan.append(cve)
             continue
@@ -455,14 +309,14 @@ def ficha_para_experto(cve_mun: str, cct: str = "") -> dict:
         dict con cve_mun, municipio, estado, tef_adolescente, grado_marginacion, n_escuelas,
         n_alumnos, escuelas_con_internet, programas_gobierno (texto) y escuelas_objetivo (cct).
     """
-    cve = _clave(cve_mun)
-    m = _municipios().get(cve)
+    cve = conapo.clave_municipio(cve_mun)
+    m = conapo.municipio(cve)
     if not m:
         return {"status": "error", "mensaje": f"No existe el municipio {cve_mun!r}."}
     srv = _servicios(cve)
     campos = ("cct", "nombre", "nivel", "alumnos", "tiene_internet")
     if cct:
-        e = _escuelas().get(_normalizar_cct(cct))
+        e = sep.escuela(cct)
         if not e or e["cve_mun"] != cve:
             return {"status": "error",
                     "mensaje": f"La escuela {cct!r} no pertenece al municipio {cve_mun!r}."}
@@ -470,11 +324,11 @@ def ficha_para_experto(cve_mun: str, cct: str = "") -> dict:
         resumen = {"n_escuelas": 1, "n_alumnos": e["alumnos"],
                    "escuelas_con_internet": -1, "escuelas_con_computadoras": -1,
                    "alumnos_desconocidos": not con_911}
-        escuelas = [_vista_escuela({k: e[k] for k in campos})]
+        escuelas = [_vista_escuela(_campos(e, campos))]
     else:
         resumen = _resumen_escuelas(cve)
-        escuelas = [_vista_escuela({k: e[k] for k in campos})
-                    for e in _escuelas_por_mun().get(cve, []) if e["nivel"] in NIVELES_OBJETIVO][:10]
+        escuelas = [_vista_escuela(_campos(e, campos))
+                    for e in sep.escuelas_por_clave(cve) if e["nivel"] in NIVELES_OBJETIVO][:10]
     return {"status": "ok", "cve_mun": cve, "municipio": m["municipio"], "estado": m["estado"],
             "tef_adolescente": m["tef_adolescente"], "nivel_tefa": m["nivel_tefa"],
             "region": m["region"], "grado_marginacion": m["grado_marginacion"],
@@ -514,25 +368,15 @@ _SINONIMOS_NIVEL = (("secu", "secundaria"),                 # secundaria, telese
                     ("kinder", "preescolar"))
 
 
-def _sin_acentos(texto: str) -> str:
-    t = unicodedata.normalize("NFKD", str(texto or "").strip().lower())
-    return "".join(c for c in t if not unicodedata.combining(c))
-
-
-def _normalizar_cct(cct: str) -> str:
-    """CCT tal como lo escribió alguien → mayúsculas, sin espacios ni guiones."""
-    return re.sub(r"[\s-]+", "", str(cct or "")).upper()
-
-
 def _nivel_por_cct(cct: str) -> str | None:
     """Nivel educativo leído del propio CCT; None si el formato no es oficial o el subtipo es mixto."""
-    cct = _normalizar_cct(cct)
+    cct = sep.normalizar_cct(cct)
     return TIPOS_CCT.get(cct[3:5]) if _FORMATO_CCT.match(cct) else None
 
 
 def _texto_simple(texto: str) -> str:
     """Minúsculas, sin acentos, sólo letras/dígitos separados por un espacio."""
-    return re.sub(r"[^a-z0-9]+", " ", _sin_acentos(texto)).strip()
+    return re.sub(r"[^a-z0-9]+", " ", normalizar(texto)).strip()
 
 
 def _normalizar_nivel(texto: str) -> str:
@@ -574,7 +418,7 @@ def _comparar_declarado(escuela: dict, cve_mun_declarado: str, nivel_declarado: 
         if declarados >= 0 and abs(declarados - sep_alumnos) > TOLERANCIA_ALUMNOS * sep_alumnos:
             msgs.append(f"Alumnos declarados {declarados} ≠ SEP {sep_alumnos}.")
     if escuela.get("tiene_internet") is not None:
-        inet = _sin_acentos(internet_declarado)
+        inet = normalizar(internet_declarado)
         if inet in ("si", "no") and (inet == "si") != bool(escuela["tiene_internet"]):
             sep_inet = "con internet" if escuela["tiene_internet"] else "sin internet"
             msgs.append(f"Internet declarado '{internet_declarado}' ≠ SEP ({sep_inet}).")
@@ -624,7 +468,7 @@ def _percentiles() -> dict[str, float]:
     veces). Es nacional porque el equipo de educadores es uno solo para todo el país.
     """
     filas = [{**_fila_ranking(m), "cobertura_gobierno": False}
-             for m in _municipios().values() if m["tef_adolescente"] is not None]
+             for m in conapo.municipios().values() if m["tef_adolescente"] is not None]
     filas = _puntajes([f for f in filas if f["n_escuelas"] > 0])
     if len(filas) == 1:
         return {filas[0]["cve_mun"]: 1.0}
@@ -682,13 +526,13 @@ def evaluar_solicitud(cct: str, cve_mun_declarado: str = "", nivel_declarado: st
         prioridad (alta/media/baja o None), motivos, escuela, municipio, percentil_necesidad,
         cobertura_gobierno, datos_911 (False = matrícula no verificable) y siguiente_paso.
     """
-    clave = _normalizar_cct(cct)
+    clave = sep.normalizar_cct(cct)
     if not clave:
         return {"status": "error", "mensaje": "Falta el CCT de la escuela."}
     base = {"status": "ok", "cct": clave, "escuela": None, "municipio": None,
             "percentil_necesidad": None, "cobertura_gobierno": [], "datos_911": False,
             "fuentes": FUENTES}
-    e = _escuelas().get(clave)
+    e = sep.escuela(clave)
     if not e:
         nivel = _nivel_por_cct(clave)
         if nivel and nivel not in NIVELES_OBJETIVO:
@@ -704,9 +548,9 @@ def evaluar_solicitud(cct: str, cve_mun_declarado: str = "", nivel_declarado: st
                    "motivos": ["Formato de CCT inválido; pedir a la escuela su clave correcta."]}
         return {**base, **dec, "siguiente_paso": _SIGUIENTE_PASO[dec["veredicto"]]}
 
-    escuela = {k: e[k] for k in ("cct", "nombre", "nivel", "sostenimiento", "cve_mun", "localidad",
-                                 "alumnos", "docentes", "tiene_internet")}
-    m = _municipios().get(escuela["cve_mun"])
+    escuela = _campos(e, ("cct", "nombre", "nivel", "control", "cve_mun", "localidad",
+                          "alumnos", "docentes", "tiene_internet"))
+    m = conapo.municipio(escuela["cve_mun"])
     municipio = ({k: m[k] for k in ("cve_mun", "municipio", "estado", "tef_adolescente",
                                     "grado_marginacion")} if m else None)
     servicios = _servicios(escuela["cve_mun"])
@@ -718,7 +562,7 @@ def evaluar_solicitud(cct: str, cve_mun_declarado: str = "", nivel_declarado: st
     datos_911 = escuela["alumnos"] > 0
     if not datos_911:
         dec["motivos"].append("Matrícula no verificable (el formato 911 trae 0 alumnos).")
-    if _sin_acentos(internet_declarado) in ("si", "no"):
+    if normalizar(internet_declarado) in ("si", "no"):
         dec["motivos"].append(f"Internet declarado '{internet_declarado}': no verificable (la SEP no "
                               "informa conectividad).")
     return {**base, **dec, "escuela": _vista_escuela(escuela), "municipio": municipio,
@@ -749,7 +593,7 @@ def priorizar_solicitudes(ccts: str) -> dict:
         percentil_necesidad, cobertura, motivos), 'resumen' (conteo por veredicto) y 'omitidas'.
     """
     partes = re.split(r"[,;\n]+", str(ccts or ""))
-    claves = list(dict.fromkeys(c for c in (_normalizar_cct(x) for x in partes) if c))
+    claves = list(dict.fromkeys(c for c in (sep.normalizar_cct(x) for x in partes) if c))
     if not claves:
         return {"status": "error", "mensaje": "Da al menos un CCT (separados por coma)."}
     claves, omitidas = claves[:MAX_SOLICITUDES], claves[MAX_SOLICITUDES:]

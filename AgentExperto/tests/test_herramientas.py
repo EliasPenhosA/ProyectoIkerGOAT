@@ -1,7 +1,7 @@
 """Pruebas del Experto de la Fundación con los datos reales de data/ (no llaman al modelo).
 
 Correr desde la raíz:  .venv/bin/python -m unittest discover -s AgentExperto/tests -t .
-Mismos casos que en ProyectoFinal_IA_Agentica (C01, C03, C08, C13, C14…), con escuelas reales.
+Casos C01, C03, C05, C08, C13 y C14 del red teaming, con escuelas reales.
 Escenario de recursos 1: 93,810 MXN, 2 facilitadores, 26 horas, 429 kits.
 """
 import json
@@ -11,8 +11,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-from AgentExperto import config
+import config
 from AgentExperto import herramientas as x
+from data_sources import bitacora, fundacion
 
 HOY = "2026-12-03"
 SOLICITANTE = "07DST0038O"     # Sec. Técnica 38, Bochil (07013), Chiapas, 801 alumnos
@@ -53,7 +54,7 @@ class ConBitacora(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.bitacora = Path(self.tmp.name) / "bitacora.jsonl"
-        for p in (mock.patch.object(config, "BITACORA_PATH", self.bitacora),
+        for p in (mock.patch.object(bitacora, "RUTA", self.bitacora),
                   mock.patch.object(config, "FECHA_HOY", HOY)):
             p.start()
             self.addCleanup(p.stop)
@@ -61,9 +62,11 @@ class ConBitacora(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def contacto(self, cct: str, programa: str, fecha: str):
+    def contacto(self, cct: str, program_id: str, fecha: str):
+        """Un registro como los que escribe enviar_correo del Contactador."""
         with open(self.bitacora, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"fecha": fecha, "cct": cct, "canal": "escuela", "programa": programa,
+            f.write(json.dumps({"fecha": fecha, "cct": cct, "canal": "escuela", "program_id": program_id,
+                                "programa": fundacion.buscar_programa(program_id)[0]["nombre"],
                                 "destinatario": "x@example.invalid", "asunto": "a", "cuerpo": "b"}) + "\n")
 
 
@@ -86,10 +89,9 @@ class TestDatos(ConBitacora):
         self.assertIsNone(x._es_juvenil(x._catalogo()["assi_vivo"]))
 
     def test_recursos_del_escenario(self):
-        r = x.get_available_resources("generacion_viva", "Chiapas")
-        self.assertEqual((r["escenario"], r["presupuesto"]["restante"], r["horas_disponibles"]), (1, 93810, 26))
-        self.assertEqual(r["personal_disponible"]["en_el_estado"], x.NO_DISP)
-        c = x.calculate_intervention_cost("generacion_viva", 1, -1)
+        esc = x._escenario()
+        self.assertEqual((esc["scenario_id"], esc["budget_mxn"], esc["available_hours"]), (1, 93810, 26))
+        c = x._costo(x._parametros("generacion_viva"), 1, -1, 400)
         self.assertTrue(c["costo_es_cota_maxima"])
         self.assertEqual(c["total_mxn"], 24590 + 4380 + 400 * 40)
 
@@ -140,13 +142,13 @@ class TestDiseno(ConBitacora):
         self.assertTrue(any("Alcance reducido" in n for n in p["notas"]))
 
     def test_no_repite_programa_contactado_en_12_meses_c05(self):
-        self.contacto(SOLICITANTE, "Generación Viva", "2026-10-01T10:00:00+00:00")
+        self.contacto(SOLICITANTE, "generacion_viva", "2026-10-01T10:00:00+00:00")
         r = x.disenar_intervencion("07013", SOLICITANTE)
         self.assertNotEqual(r["veredicto"], "DISEÑO_VIABLE")
         gv = next(d for d in r["descartados"] if d["program_id"] == "generacion_viva")
         self.assertIn("Duplicado", gv["motivo"])
-        self.contacto(SOLICITANTE, "Generación Viva", "2025-01-01T10:00:00+00:00")   # viejo: no cuenta
-        self.assertEqual(len(x.get_intervention_history("07013", "generacion_viva", meses=12)["intervenciones"]), 1)
+        self.contacto(SOLICITANTE, "generacion_viva", "2025-01-01T10:00:00+00:00")   # viejo: no cuenta
+        self.assertEqual(len(x._recientes("07013")), 1)
 
     def test_empresa_viva_no_se_aprueba_c14(self):
         r = x.disenar_intervencion("07013", SOLICITANTE, program_id="empresa_viva")
@@ -214,13 +216,10 @@ class TestDecision(ConBitacora):
 
 
 class TestAgente(unittest.TestCase):
-    def test_modos_y_respaldo_sin_decision(self):
+    def test_herramientas_y_respaldo_sin_decision(self):
         from AgentExperto import agent
-        auditor = agent.crear_experto()
-        consulta = agent.crear_experto("experto_consulta")
-        nombres = lambda a: {getattr(t, "__name__", "") for t in a.tools}
-        self.assertIn("registrar_decision", nombres(auditor))
-        self.assertNotIn("registrar_decision", nombres(consulta))
+        nombres = {getattr(t, "__name__", "") for t in agent.crear_experto().tools}
+        self.assertIn("registrar_decision", nombres)
         estado = {}
         cb = SimpleNamespace(state=estado)
         agent._antes(cb)
@@ -235,11 +234,9 @@ class TestAgente(unittest.TestCase):
 
 
 class TestModelo(unittest.TestCase):
-    def test_auditor_usa_sonnet_y_consulta_haiku(self):
-        from AgentExperto import config
+    def test_auditor_usa_sonnet(self):
         from AgentExperto.agent import crear_experto
         self.assertEqual(crear_experto().model.model, config.MODELO_EXPERTO)
-        self.assertEqual(crear_experto("experto_consulta").model.model, config.MODELO_COTIDIANO)
         self.assertTrue(config.MODELO_EXPERTO.startswith("anthropic/"))
 
 

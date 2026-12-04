@@ -8,7 +8,8 @@ El correo (r[7]) es de personas reales y se omite a propósito: nunca debe llega
 import csv
 from functools import lru_cache
 
-from .base import DATA_DIR, normalizar
+from . import conapo
+from .base import DATA_DIR, estado_canonico, mismo_estado, normalizar
 
 # Primeros dos dígitos del código postal -> estado (rangos oficiales de SEPOMEX)
 _RANGOS_CP = [
@@ -56,13 +57,30 @@ def _servicios() -> list[dict]:
     return servicios
 
 
-def servicios_amigables(municipio: str, estado: str = "") -> list[dict]:
-    """Servicios amigables de un municipio (nombre sin importar acentos ni mayúsculas)."""
-    mun, est = normalizar(municipio), normalizar(estado)
-    return [
-        s for s in _servicios()
-        if normalizar(s["municipio"]) == mun and (not est or normalizar(s["estado"]) == est)
-    ]
+@lru_cache(maxsize=1)
+def _por_municipio() -> dict[str, list[dict]]:
+    """{cve_mun: servicios}. El directorio no trae clave: se liga por (estado, nombre del municipio)
+    contra CONAPO. Los nombres mal escritos en el directorio no se ligan (para eso está buscar_servicios)."""
+    indice = {(m["estado"], normalizar(m["municipio"])): cve for cve, m in conapo.municipios().items()}
+    out: dict[str, list[dict]] = {}
+    for s in _servicios():
+        cve = indice.get((estado_canonico(s["estado"]), normalizar(s["municipio"])))
+        if cve:
+            out.setdefault(cve, []).append(s)
+    return out
+
+
+def servicios_de_municipio(cve_mun: str) -> list[dict]:
+    """Servicios amigables de un municipio por su clave INEGI de 5 dígitos (copias)."""
+    return [dict(s) for s in _por_municipio().get(conapo.clave_municipio(cve_mun), [])]
+
+
+def buscar_servicios(texto: str, estado: str = "") -> list[dict]:
+    """Servicios cuyo municipio, unidad o dirección contienen el texto (sin importar acentos ni mayúsculas)."""
+    buscado = normalizar(texto)
+    return [dict(s) for s in _servicios()
+            if mismo_estado(estado, estado_canonico(s["estado"]) or s["estado"])
+            and any(buscado in normalizar(s[c]) for c in ("municipio", "unidad", "direccion"))]
 
 # NOTA SOBRE LOS CORREOS
 #
