@@ -63,3 +63,25 @@ def servicios_amigables(municipio: str, estado: str = "") -> list[dict]:
         s for s in _servicios()
         if normalizar(s["municipio"]) == mun and (not est or normalizar(s["estado"]) == est)
     ]
+
+# NOTA SOBRE LOS CORREOS
+#
+# Qué hace: _servicios() NO guarda el correo de cada servicio amigable (columna r[7] del CSV).
+# Por eso ni canales_de_contacto ni el agente llegan a ver esas direcciones.
+#
+# Por qué: son correos de personas reales (responsables de unidades de salud). En el proyecto el
+# envío es simulado (solo se escribe en la bitácora) y las escuelas usan correos sintéticos
+# (@example.invalid). Si el agente viera estos correos, un "envío" de prueba parecería dirigido
+# a una persona real.
+#
+# Cómo activarlo en la versión final (solo con autorización y con envío real controlado):
+#   1. Aquí, en _servicios(), agregar al diccionario:
+#          "correo": r[7].replace("\n", "").replace(" ", ""),
+#   2. En AgentContactador/agent.py, en canales_de_contacto, dentro del bloque de
+#      "servicio_amigable", cambiar  "correo": None  por  "correo": s["correo"] or None
+#   3. En enviar_correo: hoy rechaza todo canal distinto de "escuela" y busca el correo con
+#      sep.correo_escuela. Habría que aceptar "servicio_amigable" y tomar el destinatario del
+#      servicio elegido. Actualizar también su docstring y la regla del prompt que dice
+#      "Solo la escuela tiene correo".
+#   4. Para mandar de verdad, sustituir la escritura en la bitácora por el envío real (SMTP o API)
+#      y conservar la aprobación humana (require_confirmation) antes de enviar.
