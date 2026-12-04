@@ -19,6 +19,19 @@ HOY = "2026-12-03"
 SOLICITANTE = "07DST0038O"     # Sec. Técnica 38, Bochil (07013), Chiapas, 801 alumnos
 POCHUTLA = "20324"             # 9 secundarias: con todas no alcanzan los recursos
 
+SOL = SOLICITANTE
+BASE = f"""### Evaluación de la solicitud
+- **Escuela:** Escuela Secundaria Tecnica 38 ({SOL}), secundaria, Bochil (07013), Chiapas
+- **Veredicto:** ATENDER (prioridad alta)
+Escuela solicitante: {SOL}
+Candidato principal: 07013"""
+MULTI = "24017"                # plan de 3 escuelas con Generación Viva (escenario 1)
+MULTI_CCTS = ["24DST0062E", "24DST0015U", "24DST0061F"]
+BASE_MULTI = f"""### Candidatos del Evaluador
+- **Municipio:** ({MULTI})
+Escuela solicitante: ninguna
+Candidato principal: {MULTI}"""
+
 EVALUADOR_C01 = f"""### Evaluación de la solicitud
 - **Escuela:** Escuela Secundaria Tecnica 38 ({SOLICITANTE}), secundaria, Bochil (07013), Chiapas
 - **Veredicto:** ATENDER (prioridad alta)
@@ -218,11 +231,14 @@ class TestAgente(unittest.TestCase):
         from AgentExperto import agent
         nombres = {getattr(t, "__name__", "") for t in agent.crear_experto().tools}
         self.assertIn("registrar_decision", nombres)
+        from AgentExperto.harness import ArnesExperto
         estado = {}
-        cb = SimpleNamespace(state=estado)
-        agent._antes(cb)
-        agent._despues(cb)
+        cb = SimpleNamespace(state=estado, actions=SimpleNamespace(escalate=False), user_content=None)
+        arnes = ArnesExperto()
+        arnes.antes_agente(cb)
+        arnes.despues_agente(cb)
         self.assertTrue(estado["revision_experto"].startswith("DECISIÓN: REQUIERE INFORMACIÓN"))
+        self.assertTrue(cb.actions.escalate)      # la falla cerrada también corta el LoopAgent
 
     def test_instruccion_del_auditor(self):
         from AgentExperto.agent import INSTRUCTION_AUDITOR
