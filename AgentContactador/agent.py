@@ -106,6 +106,7 @@ def contexto_municipio(cve_mun: str) -> dict:
     return {
         "status": "ok",
         **municipio,
+        "tefa_nacional_2023": conapo.TEFA_NACIONAL_2023,  # para decir si está arriba o abajo del país
         "fuente": "CONAPO: TEFA por municipio 2023 e índice de marginación municipal 2015",
     }
 

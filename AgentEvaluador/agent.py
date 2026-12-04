@@ -17,19 +17,15 @@ import config
 from .herramientas import (
     buscar_centros_amigables,
     cobertura_gobierno,
-    comparar_municipios,
     escuelas_municipio,
     evaluar_solicitud,
     ficha_para_experto,
-    municipios_prioritarios,
     municipios_sin_cobertura,
-    perfil_municipio,
     priorizar_solicitudes,
 )
 
 HERRAMIENTAS = [evaluar_solicitud, priorizar_solicitudes, ficha_para_experto, municipios_sin_cobertura,
-                municipios_prioritarios, perfil_municipio, escuelas_municipio, comparar_municipios,
-                cobertura_gobierno, buscar_centros_amigables]
+                escuelas_municipio, cobertura_gobierno, buscar_centros_amigables]
 
 
 INSTRUCTION = """## ROL Y ALCANCE
@@ -45,9 +41,9 @@ el Experto y el Contactador.
 - priorizar_solicitudes: ordena VARIAS solicitudes con las mismas reglas.
 - ficha_para_experto: úsala SIEMPRE para la escuela o el municipio que propongas; con
   cct trae los datos exactos de esa escuela que el Experto necesita para auditar.
-- municipios_sin_cobertura: ranking de municipios para la propuesta proactiva.
-- municipios_prioritarios / perfil_municipio / escuelas_municipio / comparar_municipios:
-  detalle de CONAPO y SEP.
+- municipios_sin_cobertura: ranking de municipios para la propuesta proactiva. Trae la TEFA
+  nacional 2023 (tefa_nacional_2023) para decir si un municipio está arriba o abajo del país.
+- escuelas_municipio: escuelas de un municipio (para ofrecer otra si el Experto rechaza una).
 - cobertura_gobierno: Servicios Amigables de la Secretaría de Salud ligados al municipio.
   buscar_centros_amigables: búsqueda por texto en el mismo directorio, para confirmar
   cuando cobertura_gobierno no encuentra nada (hay nombres de municipio mal escritos). Cita como
@@ -75,7 +71,7 @@ el Experto y el Contactador.
 ## PROCESO SIN SOLICITUD (propuesta proactiva)
 1. Si el usuario nombra un estado o municipio, respeta ese alcance. Si pide un municipio concreto,
    evalúa ése aunque no esté en el ranking.
-2. Llama municipios_sin_cobertura (y comparar_municipios si hay empate).
+2. Llama municipios_sin_cobertura.
 3. Para los mejores, confirma cobertura con cobertura_gobierno y buscar_centros_amigables.
 4. Llama ficha_para_experto de cada candidato final (máximo 3).
 5. Si TODOS los municipios del alcance tienen cobertura de gobierno o no tienen escuelas, dilo

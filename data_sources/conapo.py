@@ -1,12 +1,17 @@
 """Indicadores CONAPO por municipio y por estado.
 
-- datos_por_estado.csv: TEFA 2023 por municipio (versión limpia del Excel de CONAPO).
+- datos_por_estado.csv: TEFA 2023 por municipio (versión limpia de Fecundidad_TEFA_NAC_2023_EV.csv,
+  el Excel original de CONAPO: mismos 2,475 municipios).
 - imm_dp2_2015.csv: índice y grado de marginación municipal 2015 (columnas explicadas en diccionarioConapo.csv).
 - NacNinias10a14.csv: nacimientos en niñas de 10 a 14 años, por estado (meta ENAPEA de erradicarlos).
 """
 from functools import lru_cache
 
 from .base import estado_canonico, leer_csv
+
+# TEFA nacional 2023 según la ENADID (nota 4 de Fecundidad_TEFA_NAC_2023_EV.csv). Es la referencia
+# del nivel "Debajo del valor nacional": sirve para decir si un municipio está arriba o abajo del país.
+TEFA_NACIONAL_2023 = 50.62
 
 
 def clave_municipio(cve_mun: str) -> str:

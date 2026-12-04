@@ -5,6 +5,7 @@
 
 # Entornos virtuales
 .venv/
+.venv_arm64/
 venv/
 env/
 
@@ -51,5 +52,9 @@ data/*.zip
 
 # Windows
 Thumbs.db
-desktop.ini/data/cnct2026.csv
+desktop.ini
 /data/cnct2026.csv
+
+# Bitácora de correos simulados del Contactador (se genera al usar el sistema)
+/data/bitacora_contactos.jsonl
+

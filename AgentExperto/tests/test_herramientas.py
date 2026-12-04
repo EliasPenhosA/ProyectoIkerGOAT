@@ -77,11 +77,9 @@ class TestDatos(ConBitacora):
             self.assertIn(pid, cat)
         self.assertNotIn("escuela_viva", cat)              # histórico: no opera hoy
         for pid in ("generacion_viva", "paress", "hablemos_de_sexo_y_amor"):
-            req = x.get_program_details(pid)["programa"]["requisitos_operativos"]
-            self.assertEqual(req["niveles"], ["secundaria", "bachillerato"])
-            self.assertTrue(req["origen"].startswith("SIMULADO"))
-        self.assertEqual(x.get_program_details("assi_vivo")["programa"]["requisitos_operativos"], x.NO_DISP)
-        self.assertEqual(x.get_program_details("nada")["status"], "error")
+            self.assertEqual(x._requisitos(pid)["niveles"], ["secundaria", "bachillerato"])
+        self.assertIsNone(x._requisitos("assi_vivo"))          # sin datos operativos
+        self.assertEqual(x._programa_o_error("nada")[1]["status"], "error")
 
     def test_poblacion_juvenil(self):
         self.assertTrue(x._es_juvenil(x._catalogo()["generacion_viva"]))

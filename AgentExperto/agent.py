@@ -9,8 +9,7 @@ registrar_decision. Solo (root_agent de esta carpeta), recibe la propuesta pegad
 
 Herramientas
   Candidatos (ficha_para_experto del Evaluador)  → recibir_candidatos
-  Diseño (reglas en código)                       → disenar_intervencion
-  Catálogo (mexico_vivo_programas.csv)            → search_programs, get_program_details
+  Diseño (reglas en código, catálogo de programas) → disenar_intervencion
   Auditoría de una idea concreta                  → audit_proposal (revisa recursos SIMULADOS e historial)
   Cierre (escribe el estado y sale)               → registrar_decision
 
@@ -34,10 +33,8 @@ import config
 from .herramientas import (
     audit_proposal,
     disenar_intervencion,
-    get_program_details,
     recibir_candidatos,
     registrar_decision,
-    search_programs,
 )
 
 INSTRUCTION_AUDITOR = """## ROL Y ALCANCE
@@ -60,8 +57,7 @@ municipios nuevos ni contactas a nadie.
    cada programa contra requisitos, historial y recursos, y reduce el alcance si hace falta.
 3. Si alguien propuso un programa o un alcance concreto, audítalo con audit_proposal (con ccts).
    Si sale NO_VIABLE o DUPLICADO, explica por qué y usa la alternativa del diseño.
-4. Si quieres explicar por qué el programa encaja, usa get_program_details / search_programs.
-5. Decide y llama registrar_decision (paso final, UNA vez):
+4. Decide y llama registrar_decision (paso final, UNA vez):
    - DISEÑO_VIABLE → "APROBADO" con cve_mun, program_id y ccts del plan_recomendado; en
      `motivos`: necesidad, por qué ese programa, condiciones y alertas.
    - SIN_PROGRAMA_VIABLE en el principal → prueba los demás candidatos (paso 2). Si ninguno
@@ -125,8 +121,7 @@ def crear_experto(nombre: str = "agente_experto") -> Agent:
         description="Audita los candidatos del Evaluador: diseña la intervención (programa, escuelas, "
                     "recursos) y aprueba, rechaza o pide información.",
         instruction=INSTRUCTION_AUDITOR,
-        tools=[recibir_candidatos, disenar_intervencion, audit_proposal, search_programs,
-               get_program_details, registrar_decision],
+        tools=[recibir_candidatos, disenar_intervencion, audit_proposal, registrar_decision],
         before_agent_callback=_antes,
         after_agent_callback=_despues,
     )

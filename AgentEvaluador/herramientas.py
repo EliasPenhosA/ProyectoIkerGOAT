@@ -47,58 +47,6 @@ def _campos(e: dict, campos: tuple) -> dict:
 
 
 # ------------------------------------------------------------------ municipios
-def municipios_prioritarios(estado: str = "", top_n: int = 10) -> dict:
-    """Lista los municipios con mayor tasa de fecundidad adolescente, con su marginación.
-
-    Úsala para encontrar candidatos de intervención. Filtra por estado si el usuario lo pide.
-
-    Args:
-        estado: Nombre del estado (p. ej. "Chiapas"). Vacío = todo el país.
-        top_n: Cuántos municipios regresar (máximo 25).
-
-    Returns:
-        dict con 'municipios': cve_mun, municipio, estado, tef_adolescente, grado_marginacion.
-    """
-    top_n = max(1, min(int(top_n), 25))
-    filas = [m for m in conapo.municipios().values()
-             if m["tef_adolescente"] is not None and mismo_estado(estado, m["estado"])]
-    if not filas:
-        return {"status": "vacio", "mensaje": f"No hay municipios para estado={estado!r}."}
-    filas.sort(key=lambda m: m["tef_adolescente"], reverse=True)
-    campos = ("cve_mun", "municipio", "estado", "region", "poblacion_15_19", "tef_adolescente",
-              "nivel_tefa", "indice_marginacion", "grado_marginacion")
-    return {"status": "ok", "municipios": [{k: m[k] for k in campos} for m in filas[:top_n]],
-            "fuente": "CONAPO: TEFA 2023 e índice de marginación 2015"}
-
-
-def perfil_municipio(cve_mun: str) -> dict:
-    """Ficha de un municipio: fecundidad adolescente, marginación y resumen de sus escuelas.
-
-    Args:
-        cve_mun: Clave INEGI de 5 dígitos (entidad + municipio), p. ej. "07089".
-
-    Returns:
-        dict con los indicadores del municipio, conteos de escuelas por nivel y el contexto estatal
-        de embarazo en niñas de 10 a 14 años.
-    """
-    cve = conapo.clave_municipio(cve_mun)
-    m = conapo.municipio(cve)
-    if not m:
-        return {"status": "error", "mensaje": f"No existe el municipio {cve_mun!r}."}
-    por_nivel: dict[str, dict] = {}
-    for e in sep.escuelas_por_clave(cve):
-        n = por_nivel.setdefault(e["nivel"], {"nivel": e["nivel"], "escuelas": 0, "alumnos": 0,
-                                              "docentes": 0, "con_internet": None})
-        n["escuelas"] += 1
-        n["alumnos"] += e["alumnos"]
-        n["docentes"] += e["docentes"]
-    return {"status": "ok", "municipio": m, "escuelas_por_nivel": list(por_nivel.values()),
-            "embarazo_infantil_estado": _contexto_10_14(cve),
-            "nota_escuelas": "Sólo escuelas del formato 911 cargado. La SEP no trae conectividad "
-                             "(con_internet = desconocido).",
-            "fuente": FUENTES}
-
-
 def escuelas_municipio(cve_mun: str, nivel: str = "secundaria", limite: int = 15) -> dict:
     """Escuelas de un municipio con sus características (para decidir programa o proponer alternativas).
 
@@ -262,35 +210,8 @@ def municipios_sin_cobertura(estado: str = "", top_n: int = 5, incluir_cubiertos
     filas.sort(key=lambda f: f["puntaje_prioridad"], reverse=True)
     return {"status": "ok" if filas else "vacio", "municipios": filas[:top_n],
             "descartados_sin_escuelas": descartados_sin_escuelas,
+            "tefa_nacional_2023": conapo.TEFA_NACIONAL_2023,
             "criterio": "puntaje = 0.5·TEF + 0.3·marginación + 0.2·escuelas (normalizados) − 0.35 si hay cobertura"}
-
-
-def comparar_municipios(cves: str) -> dict:
-    """Compara de 2 a 5 municipios lado a lado (necesidad, cobertura, escuelas).
-
-    Args:
-        cves: Claves INEGI separadas por coma, p. ej. "07001,07005,20003".
-
-    Returns:
-        dict con 'comparacion' ordenada por puntaje_prioridad y 'no_encontrados'.
-    """
-    claves = [conapo.clave_municipio(c) for c in cves.split(",") if c.strip()][:5]
-    if len(claves) < 2:
-        return {"status": "error", "mensaje": "Da al menos 2 claves separadas por coma."}
-    filas, faltan = [], []
-    for cve in claves:
-        m = conapo.municipio(cve)
-        if not m:
-            faltan.append(cve)
-            continue
-        f = {k: m[k] for k in ("cve_mun", "municipio", "estado", "tef_adolescente",
-                               "indice_marginacion", "grado_marginacion")}
-        f.update(_resumen_escuelas(cve))
-        f["cobertura_gobierno"] = bool(_servicios(cve))
-        filas.append(f)
-    if len(filas) >= 2:
-        filas = sorted(_puntajes(filas), key=lambda f: f["puntaje_prioridad"], reverse=True)
-    return {"status": "ok" if filas else "error", "comparacion": filas, "no_encontrados": faltan}
 
 
 def ficha_para_experto(cve_mun: str, cct: str = "") -> dict:
@@ -331,6 +252,7 @@ def ficha_para_experto(cve_mun: str, cct: str = "") -> dict:
                     for e in sep.escuelas_por_clave(cve) if e["nivel"] in NIVELES_OBJETIVO][:10]
     return {"status": "ok", "cve_mun": cve, "municipio": m["municipio"], "estado": m["estado"],
             "tef_adolescente": m["tef_adolescente"], "nivel_tefa": m["nivel_tefa"],
+            "tefa_nacional_2023": conapo.TEFA_NACIONAL_2023,
             "region": m["region"], "grado_marginacion": m["grado_marginacion"],
             **resumen,
             "programas_gobierno": "; ".join(f"{s['tipo']}: {s['nombre']} ({s['institucion']})"

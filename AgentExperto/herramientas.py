@@ -6,7 +6,7 @@ viable y audita la propuesta: rechaza lo que no tiene sentido.
 
 Fuentes (data/, ver READMEOrigenDatos.md; se leen con data_sources/), con papeles distintos:
   - DOCUMENTAL: mexico_vivo_programas.csv (qué es cada programa, población, modalidad, URL).
-    El catálogo es pequeño (29 filas): search_programs busca por palabras.
+    disenar_intervencion prueba cada programa vigente del catálogo contra sus requisitos.
   - OPERATIVA, SINTÉTICA:
       recursosFalsosFundacion.csv     escenario de recursos (presupuesto, facilitadores, horas, kits)
       parametrosProgramasFalsos.csv   costos, cupo, niveles, horas y kits por programa
@@ -559,63 +559,6 @@ def disenar_intervencion(cve_mun: str, cct: str = "", program_id: str = "", plaz
                                            "nota": "Requiere que la fundación o el usuario acepte el cambio "
                                                    "de programa antes de aprobarse."}
     return out
-
-
-# ================================================================ herramientas: programas
-def search_programs(necesidad: str, k: int = 3) -> dict:
-    """Busca en el catálogo de México Vivo (mexico_vivo_programas.csv) los programas vigentes que
-    atienden una necesidad.
-
-    Úsala para explicar qué programa encaja y por qué (descripción, población, modalidad). Regresa
-    descripciones documentales, NO información de recursos.
-
-    Args:
-        necesidad: La necesidad de la comunidad en lenguaje natural, p. ej.
-            "educación sexual en secundarias con participación de docentes".
-        k: Cuántos programas regresar (máximo 6).
-
-    Returns:
-        dict con 'programas': program_id, nombre, descripción, coincidencias y fuente (URL).
-    """
-    k = max(1, min(int(k), 6))
-    palabras = {w for w in re.findall(r"\w{4,}", normalizar(necesidad))}
-    puntaje = []
-    for pid, p in _catalogo().items():
-        texto = normalizar(" ".join([p["name"], p["description"], p["tipo"],
-                                *p["target_population"], *p["delivery_channels"]]))
-        puntaje.append((sum(w in texto for w in palabras), pid))
-    programas = [{"program_id": pid, "nombre": _catalogo()[pid]["name"],
-                  "descripcion": _catalogo()[pid]["description"], "coincidencias": s,
-                  "fuente": _fuente(_catalogo()[pid])}
-                 for s, pid in sorted(puntaje, reverse=True) if s > 0]
-    return {"status": "ok" if programas else "vacio", "modo": "busqueda_lexica_en_catalogo",
-            "programas": programas[:k]}
-
-
-def get_program_details(program_id: str) -> dict:
-    """Ficha completa de un programa: descripción, población, modalidad y fuentes (catálogo) más sus
-    requisitos y parámetros operativos (SIMULADO).
-
-    Los campos que el catálogo no documenta vienen como INFORMACIÓN NO DISPONIBLE.
-
-    Args:
-        program_id: p. ej. "generacion_viva", "paress", "hablemos_de_sexo_y_amor", "assi_vivo",
-            "empresa_viva". Si no existe, la respuesta trae la lista de programas válidos.
-    """
-    prog, err = _programa_o_error(program_id)
-    if err:
-        return err
-    ficha = {**prog, "target_population": prog["target_population"] or NO_DISP,
-             "delivery_channels": prog["delivery_channels"] or NO_DISP}
-    par = _parametros(program_id)
-    ficha["parametros_operativos"] = (
-        {k: par[k] for k in ("modalidad", "costo_por_escuela", "costo_por_alumno", "viaticos_por_escuela",
-                             "escuelas_por_facilitador_mes", "capacidad_escuelas_mes", "horas_por_escuela",
-                             "kits_por_escuela")} | {"origen": ORIGEN_SIM} if par else NO_DISP)
-    ficha["requisitos_operativos"] = ({"niveles": par["niveles"], "requiere_internet": par["requiere_internet"],
-                                       "cupo_alumnos_por_escuela": par["cupo_alumnos_por_escuela"],
-                                       "aval": par["aval"], "origen": ORIGEN_SIM} if par else NO_DISP)
-    return {"status": "ok", "programa": ficha}
 
 
 # ================================================================ viabilidad (interna)
