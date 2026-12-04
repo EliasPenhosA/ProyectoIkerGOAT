@@ -2,16 +2,16 @@
 
 Recibe escuelas o municipios ya elegidos, decide por qué canal conviene hacer el primer contacto
 (la escuela, la autoridad educativa o el servicio de salud del municipio), redacta el correo y,
-solo con aprobación humana, lo envía y lo deja registrado en la bitácora.
+solo con aprobación humana, no lo envía y sólo lo deja registrado en la bitácora para evitar que mande uno de verdad.. pero si se conecta a mails reales lo podría hacer.
 
 Solo la escuela tiene correo en nuestros datos (sintético, @example.invalid). La supervisión, la
 jefatura y el servicio amigable se contactan por oficio o teléfono, fuera de este sistema.
 
 Tipos de herramienta:
-  - RAG:              buscar_en_documentos (guías ENAPEA y PARESS en PDF) -> rag/
-  - MCP:              el mismo RAG se sirve por MCP (mcp_contactador/server.py): el agente lo llama por ahí
   - Funciones propias: buscar_escuelas, ficha_escuela, contexto_municipio, canales_de_contacto,
                        consultar_programa, historial_contactos
+  - RAG:              buscar_en_documentos (guías ENAPEA y PARESS en PDF) -> rag/
+                       se sirve por MCP (mcp_contactador/server.py) y el agente lo llama por ahí
   - Aprobación humana: enviar_correo, la única que escribe (FunctionTool con require_confirmation)
 """
 import json
@@ -91,7 +91,6 @@ def ficha_escuela(cct: str) -> dict:
     }
 
 
-# ================================================================ Funciones propias
 def contexto_municipio(cve_mun: str) -> dict:
     """Indicadores CONAPO de un municipio para explicar en el correo por qué se le busca.
 
@@ -216,7 +215,7 @@ def buscar_en_documentos(pregunta: str, documento: str = "", k: int = 3) -> dict
     Returns:
         dict con los k fragmentos más parecidos, numerados, con documento y página.
     """
-    from rag.rag_core import DOCUMENTOS, buscar  # se importa aquí: carga el modelo de embeddings
+    from rag.rag_core import DOCUMENTOS, buscar  # se importa aquí: carga el modelo de embeddings y las funciones RAG, trae todos los documentos que pusimos en el embedding (o el del param) y asi decide fácil
 
     if documento and documento not in DOCUMENTOS:
         return {"status": "error", "mensaje": f"Documento desconocido. Opciones: {list(DOCUMENTOS)}"}
@@ -253,7 +252,7 @@ def historial_contactos(cct: str = "") -> dict:
     }
 
 
-# ================================================================ Acción que escribe (con aprobación)
+# ================================================================ Acción que escribe (con aprobación en HITL)
 def enviar_correo(cct: str, canal: str, programa: str, asunto: str, cuerpo: str) -> dict:
     """Envía el correo de primer contacto a una escuela y lo registra en la bitácora. REQUIERE APROBACIÓN HUMANA.
 
@@ -332,11 +331,11 @@ No eliges municipios ni diseñas programas: eso lo hacen otros agentes.
    a. Asunto claro, con el programa y la escuela.
    b. Quiénes somos, en una frase.
    c. Por qué a esta escuela: 1 o 2 datos de CONAPO del municipio, dichos tal cual. Si el dato está
-      por debajo del valor nacional, dilo así; no lo exageres ni lo acomodes.
+      por debajo del valor nacional, dilo así; no lo exageres ni lo acomodes. Asegura que no escribes correos acusatorios, sino más bien expresa preocupación y deseo de colaborar.
    d. Qué ofrece el programa, según consultar_programa.
-   e. Siguiente paso: invitar a platicar. No inventes nombre, teléfono ni cargo de quien firma;
-      firma como "Fundación México Vivo".
-6. Muestra al usuario canal, destinatario, asunto y cuerpo. Después llama a enviar_correo:
+   e. Siguiente paso: invitar a platicar.
+      Firma como Iker GOAT el director de vinculación de "Fundación México Vivo".
+6. Muestra al usuario canal, la dirección de mail del destinatario, nombre del destinatario, asunto y cuerpo. Después llama a enviar_correo:
    el sistema le pedirá aprobación. Si el usuario rechaza, no lo vuelvas a intentar; pregunta qué cambiar.
 
 ## REGLAS
