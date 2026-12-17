@@ -19,7 +19,7 @@ El sistema integra inteligencia artificial, fuentes de datos gubernamentales, re
 2. Evaluar con los estatutos de la ONG y con los diferentes programas qué es viable o no
 3. Investigar la vía definida por la ENAPEA para abordar la situación y contactar a la autoridad para poner en marcha proyectos (Con un HITL para cada contacto enviado)
 
-ODS 3.7: 3.7  Para 2030, garantizar el acceso universal a los servicios de salud sexual y reproductiva, incluidos los de planificación de la familia, información y educación, y la integración de la salud reproductiva en las estrategias y los programas nacionales. (https://www.un.org/sustainabledevelopment/es/health/)
+ODS 3.7: Para 2030, garantizar el acceso universal a los servicios de salud sexual y reproductiva, incluidos los de planificación de la familia, información y educación, y la integración de la salud reproductiva en las estrategias y los programas nacionales. (https://www.un.org/sustainabledevelopment/es/health/)
 
 ## Problemática
 
